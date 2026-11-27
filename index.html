@@ -4,36 +4,1414 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Estimate-to-Invoice Pipeline — free Google Sheets tool</title>
+<meta name="description" content="Free Google Sheets + Apps Script tool: carries an accepted estimate into a job and into an invoice with no retyping, and finds the finished jobs that were never billed.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M6 22h30a8 8 0 0 1 8 8v28' fill='none' stroke='%23b8692f' stroke-width='11' stroke-linecap='round'/%3E%3Crect x='2' y='14' width='8' height='16' rx='2' fill='%237a4520'/%3E%3Ccircle cx='44' cy='22' r='9' fill='%23c0392b'/%3E%3Crect x='42' y='8' width='4' height='8' fill='%23c0392b'/%3E%3Cpath d='M44 58c-3 4 0 6 0 6s3-2 0-6z' fill='%231f6fb2'/%3E%3C/svg%3E">
+<!-- IDENTITY: "Pipeworks" — copper pipe network, valves + pressure gauges, pipe-label tags, flanged panels. (11-27 identity rule, EP9) -->
 <style>
-  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;max-width:720px;margin:40px auto;padding:0 20px;line-height:1.55;color:#222}
-  h1{font-size:1.7em;margin-bottom:.2em}
-  h2{font-size:1.15em;margin-top:1.6em}
-  a.dl{display:inline-block;background:#8A5A2B;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:600;margin:.6em 0}
-  code{background:#f4f1ec;padding:1px 5px;border-radius:4px;font-size:.92em}
-  ul{padding-left:1.2em}
-  li{margin:.35em 0}
-  .note{color:#666;font-size:.9em;margin-top:2.2em}
+:root{
+  --bg:#e6e3de; --surface:#f7f5f1; --surface-2:#eeebe5; --ink:#1d1f22; --mute:#55595f; --dim:#80858c; --line:#cfcac2;
+  --copper:#b8692f; --copper-d:#8f4f22; --copper-l:#e3a06b; --water:#1f6fb2; --water-l:#d8e8f6; --valve:#c0392b; --steel:#8c949c;
+  --good:#1f7a4a; --good-bg:#e1f1e7; --warn:#9a5a0c; --warn-bg:#f8ecd9; --bad:#b3261e; --bad-bg:#f9e4e1;
+  --brand-ink:#ffffff;
+  --f:"Bahnschrift","DIN Alternate","DIN Condensed","Roboto Condensed","Arial Narrow",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --b:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --m:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  --r:8px; --shadow:0 1px 0 rgba(0,0,0,.05),0 8px 20px -12px rgba(40,30,20,.35);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#141619; --surface:#1c1f23; --surface-2:#23272c; --ink:#ebe8e3; --mute:#a9adb3; --dim:#767c84; --line:#33383f;
+  --copper:#e08a4f; --copper-d:#b8692f; --copper-l:#f2b68a; --water:#5fb0f0; --water-l:#16283a; --valve:#ff6b5b; --steel:#6f7880;
+  --good:#4cc488; --good-bg:#13281d; --warn:#f0a54e; --warn-bg:#2d2112; --bad:#ff7a6e; --bad-bg:#331816; --brand-ink:#1a0f07;
+  --shadow:0 1px 0 rgba(0,0,0,.4),0 10px 24px -12px rgba(0,0,0,.7);}}
+:root[data-theme=dark]{
+  --bg:#141619; --surface:#1c1f23; --surface-2:#23272c; --ink:#ebe8e3; --mute:#a9adb3; --dim:#767c84; --line:#33383f;
+  --copper:#e08a4f; --copper-d:#b8692f; --copper-l:#f2b68a; --water:#5fb0f0; --water-l:#16283a; --valve:#ff6b5b; --steel:#6f7880;
+  --good:#4cc488; --good-bg:#13281d; --warn:#f0a54e; --warn-bg:#2d2112; --bad:#ff7a6e; --bad-bg:#331816; --brand-ink:#1a0f07;
+  --shadow:0 1px 0 rgba(0,0,0,.4),0 10px 24px -12px rgba(0,0,0,.7);}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--ink);font:15.5px/1.55 var(--b);-webkit-font-smoothing:antialiased;
+  background:radial-gradient(circle at 20% 10%,rgba(255,255,255,.35),transparent 40%),
+             repeating-radial-gradient(circle at 70% 30%,rgba(0,0,0,.018) 0 2px,transparent 2px 5px),var(--bg)}
+a{color:inherit}
+.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
+@media(min-width:760px){.wrap{padding:0 28px}}
+code{font:.9em var(--m);background:var(--surface-2);border:1px solid var(--line);padding:1px 5px;border-radius:4px}
+/* brand bar: a copper main line */
+.bar{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:6px solid var(--copper);box-shadow:0 2px 0 var(--copper-d)}
+.bar .wrap{display:flex;align-items:center;gap:12px;height:56px}
+.mark{display:flex;align-items:center;gap:10px;font:700 15px var(--f);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.mark svg{flex:none}
+.pill{font:600 12px var(--m);color:var(--good);border:1px solid color-mix(in srgb,var(--good) 40%,var(--line));border-radius:999px;padding:4px 10px;white-space:nowrap}
+.sp{flex:1}
+.lnk{color:var(--mute);text-decoration:none;font:700 13px var(--f);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.lnk:hover{color:var(--ink)}
+.tbtn{appearance:none;border:2px solid var(--steel);background:var(--surface);color:var(--ink);border-radius:50%;width:34px;height:34px;font:700 14px var(--b);cursor:pointer;flex:none}
+@media(max-width:640px){.hide-s{display:none}}
+/* hero */
+.hero{display:grid;gap:26px;padding:38px 0 10px;align-items:center}
+@media(min-width:920px){.hero{grid-template-columns:1.15fr 1fr}}
+.tag{display:inline-flex;align-items:center;gap:8px;font:700 12px var(--f);letter-spacing:.14em;text-transform:uppercase;color:#fff;background:var(--water);padding:5px 12px 5px 10px;border-radius:3px;position:relative}
+.tag:after{content:"";position:absolute;right:-10px;top:0;border-left:10px solid var(--water);border-top:13px solid transparent;border-bottom:13px solid transparent}
+:root[data-theme=dark] .tag,.tag{color:#fff}
+h1{font:700 clamp(34px,5.4vw,58px)/1.0 var(--f);letter-spacing:-.01em;text-transform:uppercase;margin:16px 0 14px}
+h1 span{color:var(--copper)}
+.lede{color:var(--mute);font-size:16.5px;margin:0 0 18px;max-width:62ch}
+.lede strong{color:var(--valve)}
+.cta{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{appearance:none;border:0;border-radius:var(--r);padding:12px 18px;font:700 14px var(--f);letter-spacing:.08em;text-transform:uppercase;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px;color:var(--ink);transition:transform .1s,filter .15s}
+.btn.copper{background:linear-gradient(180deg,var(--copper-l),var(--copper) 45%,var(--copper-d));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 14px -8px var(--copper-d)}
+.btn.copper:hover{transform:translateY(-1px);filter:brightness(1.05)}
+.btn.ghost{background:var(--surface);border:2px solid var(--line)}
+.btn.ghost:hover{border-color:var(--steel)}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.small{font:600 12.5px var(--m);color:var(--dim)}
+/* hero diagram card */
+.rig{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 18px 12px}
+.rig h3{margin:0 0 8px;font:700 12px var(--f);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between}
+.rig svg{width:100%;height:auto;display:block}
+.rig .cap{font:12px/1.45 var(--b);color:var(--mute);margin:6px 0 0}
+.flow{stroke-dasharray:10 14;animation:flow 1.6s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-24}}
+.drip{animation:drip 1.8s ease-in infinite}
+@keyframes drip{0%{transform:translateY(0);opacity:0}15%{opacity:1}100%{transform:translateY(26px);opacity:0}}
+/* sections */
+.sec{margin:46px 0 14px;display:flex;align-items:center;gap:12px}
+.sec h2{margin:0;font:700 20px var(--f);letter-spacing:.06em;text-transform:uppercase}
+.sec .pipe{flex:1;height:10px;border-radius:5px;background:linear-gradient(180deg,var(--copper-l),var(--copper) 50%,var(--copper-d));opacity:.85}
+.sec .flange{width:8px;height:20px;border-radius:2px;background:var(--copper-d);flex:none}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);position:relative}
+.panel.bolted:before,.panel.bolted:after{content:"";position:absolute;top:10px;width:7px;height:7px;border-radius:50%;background:var(--steel);box-shadow:0 0 0 2px var(--surface-2)}
+.panel.bolted:before{left:10px}.panel.bolted:after{right:10px}
+.grid3{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){.grid3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.grid2{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){.grid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.fact{padding:22px 18px 16px}
+.fact .lbl{display:inline-block;font:700 11px var(--f);letter-spacing:.12em;text-transform:uppercase;background:var(--surface-2);border:1px solid var(--line);border-left:6px solid var(--copper);padding:3px 8px;border-radius:3px;margin-bottom:10px}
+.fact p,.fact li{margin:.35em 0;color:var(--mute)}
+.fact strong{color:var(--ink)}
+.fact ul{padding-left:1.1em;margin:0}
+.fact.leak .lbl{border-left-color:var(--valve)}
+.fact.test .lbl{border-left-color:var(--water)}
+/* preview */
+.intro{color:var(--mute);margin:0 0 14px;max-width:72ch}
+.deck{padding:18px}
+.drop{position:relative;display:flex;gap:14px;align-items:center;padding:16px;border:2px dashed color-mix(in srgb,var(--copper) 45%,var(--line));border-radius:var(--r);background:var(--surface-2);cursor:pointer;transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--copper);background:color-mix(in srgb,var(--copper) 7%,var(--surface-2))}
+.drop.loaded{border-style:solid;border-color:color-mix(in srgb,var(--good) 55%,var(--line))}
+.drop .valveico{flex:none;width:46px;height:46px;border-radius:50%;background:var(--surface);border:3px solid var(--copper);display:grid;place-items:center;color:var(--copper)}
+.drop strong{display:block;font:700 15px var(--f);letter-spacing:.06em;text-transform:uppercase}
+.drop .hint{color:var(--mute);font-size:13px}
+.drop .cols{font:12px var(--m);color:var(--dim);margin-top:2px}
+.drop input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.drop:focus-within{outline:3px solid color-mix(in srgb,var(--water) 50%,transparent);outline-offset:2px}
+.slots{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0}
+.slot{font:600 11.5px var(--m);padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--dim);background:var(--surface)}
+.slot.on{color:var(--good);border-color:color-mix(in srgb,var(--good) 45%,var(--line));background:var(--good-bg)}
+.slot.req:not(.on){color:var(--warn)}
+.dials{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}
+@media(min-width:860px){.dials{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.dial{background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.dial label{font:700 10.5px var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.dial input{font:700 14px var(--m);color:var(--ink);background:transparent;border:0;outline:0;padding:2px 0;width:100%;min-width:0}
+.dial:focus-within{border-color:var(--water)}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.err{display:none;margin-top:12px;padding:10px 14px;border-radius:6px;background:var(--warn-bg);color:var(--warn);font-weight:600}
+/* results */
+.banner{display:none;gap:14px;align-items:center;padding:14px 18px;border-radius:var(--r);margin:22px 0 14px;border:2px solid}
+.banner .ic{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font:800 18px var(--b)}
+.banner h2{margin:0;font:700 19px var(--f);letter-spacing:.06em;text-transform:uppercase}
+.banner p{margin:2px 0 0;color:var(--mute)}
+.banner.bad{background:var(--bad-bg);border-color:var(--bad)} .banner.bad .ic{background:var(--bad)} .banner.bad h2{color:var(--bad)}
+.banner.good{background:var(--good-bg);border-color:color-mix(in srgb,var(--good) 55%,transparent)} .banner.good .ic{background:var(--good)} .banner.good h2{color:var(--good)}
+/* the pipeline: stages joined by copper pipe */
+.line{position:relative;display:grid;gap:0;grid-template-columns:1fr;padding:6px 0}
+@media(min-width:900px){.line{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.stage{position:relative;padding:12px 10px 12px 64px;min-height:96px}
+@media(min-width:900px){.stage{padding:76px 8px 8px;text-align:center;min-height:0}}
+.stage:before{content:"";position:absolute;background:linear-gradient(90deg,var(--copper-d),var(--copper-l) 50%,var(--copper-d));left:23px;top:0;bottom:0;width:14px}
+@media(min-width:900px){.stage:before{left:0;right:0;top:24px;bottom:auto;height:14px;width:auto;background:linear-gradient(180deg,var(--copper-l),var(--copper) 50%,var(--copper-d))}}
+.stage:first-child:before{border-radius:7px 7px 0 0} .stage:last-child:before{border-radius:0 0 7px 7px}
+@media(min-width:900px){.stage:first-child:before{border-radius:7px 0 0 7px}.stage:last-child:before{border-radius:0 7px 7px 0}}
+.gauge{position:absolute;left:6px;top:14px;width:48px;height:48px;border-radius:50%;background:var(--surface);border:4px solid var(--steel);box-shadow:0 2px 0 rgba(0,0,0,.15),inset 0 0 0 2px var(--surface-2)}
+@media(min-width:900px){.gauge{left:50%;top:7px;transform:translateX(-50%)}}
+.gauge i{position:absolute;left:50%;bottom:50%;width:2px;height:17px;background:var(--valve);transform-origin:50% 100%;border-radius:1px}
+.gauge b{position:absolute;inset:auto 0 3px 0;text-align:center;font:700 9.5px var(--m);color:var(--mute)}
+.stage .nm{font:700 12.5px var(--f);letter-spacing:.1em;text-transform:uppercase}
+.stage .v{font:700 19px var(--m);letter-spacing:-.02em;margin-top:2px}
+.stage .c{font:12px var(--b);color:var(--mute)}
+.stage.leak .v{color:var(--valve)}
+.stage.leak .nm{color:var(--valve)}
+.stage .drops{position:absolute;right:12px;top:30px}
+@media(min-width:900px){.stage .drops{left:50%;right:auto;top:38px;margin-left:30px}}
+.stage .drops span{display:block;width:8px;height:11px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:var(--water);margin:2px 0}
+.branch{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:10px;padding:12px 14px;border:1px dashed var(--line);border-radius:6px;background:var(--surface-2)}
+.vwheel{width:30px;height:30px;border-radius:50%;border:5px solid var(--valve);position:relative;flex:none}
+.vwheel:before,.vwheel:after{content:"";position:absolute;background:var(--valve);left:50%;top:50%;transform:translate(-50%,-50%)}
+.vwheel:before{width:4px;height:26px}.vwheel:after{width:26px;height:4px}
+.kpis{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin:16px 0 0}
+@media(min-width:900px){.kpis{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.kpi{padding:14px 14px 12px;border-top:6px solid var(--copper)}
+.kpi.hot{border-top-color:var(--valve)}
+.kpi .k{font:700 11px var(--f);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.kpi .v{font:700 clamp(19px,2.6vw,25px) var(--m);margin-top:6px;letter-spacing:-.02em;overflow-wrap:anywhere}
+.kpi.hot .v{color:var(--valve)}
+.kpi .d{font-size:12.5px;color:var(--mute)}
+.tblwrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font:700 11px var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);padding:9px 12px;border-bottom:2px solid var(--line);white-space:nowrap}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.num,th.num{text-align:right;white-space:nowrap}
+td.num{font:13.5px var(--m)}
+td code{white-space:nowrap}
+.btitle{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 14px 8px;font:700 13px var(--f);letter-spacing:.08em;text-transform:uppercase}
+.btitle .ptag{font:700 11px var(--m);padding:2px 8px;border-radius:3px;background:var(--surface-2);border:1px solid var(--line);border-left:5px solid var(--copper);letter-spacing:0;text-transform:none}
+.btitle.leak .ptag{border-left-color:var(--valve);color:var(--valve)}
+.btitle .tot{margin-left:auto;font:700 13px var(--m)}
+.flag{display:inline-block;font:700 10.5px var(--f);letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:3px}
+.flag.bad{background:var(--bad-bg);color:var(--bad)} .flag.warn{background:var(--warn-bg);color:var(--warn)} .flag.ok{background:var(--good-bg);color:var(--good)}
+.audit{display:flex;flex-wrap:wrap;gap:8px;padding:14px}
+.chip{display:inline-flex;align-items:center;gap:6px;font:700 12px var(--m);padding:5px 10px;border-radius:999px}
+.chip.ok{background:var(--good-bg);color:var(--good)} .chip.no{background:var(--bad-bg);color:var(--bad)}
+.hidden{display:none}
+.empty{padding:34px 18px;text-align:center;color:var(--mute);border:2px dashed var(--line);border-radius:var(--r);margin-top:18px;background:var(--surface)}
+.empty b{display:block;color:var(--ink);font:700 16px var(--f);letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}
+.code{margin-top:14px}
+.code summary{cursor:pointer;font:700 13px var(--f);letter-spacing:.08em;text-transform:uppercase;padding:12px 14px}
+.code pre{margin:0;max-height:360px;overflow:auto;padding:14px;font:12px/1.5 var(--m);background:var(--surface-2);border-top:1px solid var(--line);white-space:pre}
+footer{color:var(--dim);font-size:13px;padding:30px 0 50px;margin-top:46px;border-top:6px solid var(--copper);display:grid;gap:6px}
+footer a{color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media print{.bar,.cta,.deck .drop,.dials,.acts,.tbtn,footer a,.code{display:none!important} body{background:#fff;color:#000}.panel,.rig{box-shadow:none}}
 </style>
 </head>
 <body>
-<h1>The Estimate-to-Invoice Pipeline</h1>
-<p>A free Google Sheets + Apps Script tool that carries an accepted estimate into a job and into an invoice with no retyping. Approved change orders reach the bill, a pending change order blocks invoicing loudly, and the status board leads with the money question nothing free answers: which jobs are finished but were never billed, for how much, for how long. A to-the-cent reconciliation prints <strong>DO NOT TRUST THIS BOARD</strong> if the numbers stop tying out.</p>
-<p><a class="dl" href="Estimate_to_Invoice_Pipeline_BUNDLE.zip">Download the bundle (31&nbsp;KB zip)</a></p>
-<h2>What's in it</h2>
-<ul>
-<li><code>pipeline.gs</code> — the full Apps Script engine (also published beside this page as <a href="pipeline.gs">pipeline.gs</a>)</li>
-<li>Setup instructions and the sheet layout</li>
-<li>8 CSVs of fictional sample data (Saddle Ridge Exteriors — all names and emails made up, @example.com)</li>
-<li>The three exact prompts typed on camera in the episode</li>
-</ul>
-<h2>What it found on the sample business</h2>
-<ul>
-<li>6 finished jobs that were never invoiced — <strong>$33,845.44</strong>, the oldest done 136 days ago</li>
-<li>An earlier build that matched invoices by customer name saw only 5 of the 6, and called the oldest 62 days</li>
-<li>8 of 17 invoices underbilled by a combined <strong>$3,244.31</strong> — deposits taken off before tax, and approved change orders that never reached the bill</li>
-</ul>
-<h2>How it was tested</h2>
-<p>The shipped engine was checked against an independent Python implementation on 240 generated businesses — 166,836 fields compared, zero disagreements — plus 37 functional tests and a settings sweep where every setting is proven to change the output on the shipping sample data. The episode shows the wrong turns too; they're part of the point.</p>
-<p class="note">From the YouTube series <strong>Build It With AI</strong> — Episode 9, "Finished, Never Billed." Built with AI on camera; every number above is engine output, not copy.</p>
+<header class="bar"><div class="wrap">
+  <span class="mark"><svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 22h30a8 8 0 0 1 8 8v24" fill="none" stroke="var(--copper)" stroke-width="10" stroke-linecap="round"/><rect x="2" y="14" width="8" height="16" rx="2" fill="var(--copper-d)"/><circle cx="44" cy="22" r="8" fill="var(--valve)"/><rect x="42" y="9" width="4" height="7" fill="var(--valve)"/><path d="M44 56c-3 4 0 6 0 6s3-2 0-6z" fill="var(--water)"/></svg>Estimate-to-Invoice Pipeline</span>
+  <span class="pill hide-s">● runs in your own Google Sheet · this page makes no network calls</span>
+  <span class="sp"></span>
+  <a class="lnk hide-s" href="https://jonathangeorgegatz.github.io/tools/" target="_blank" rel="noopener">More free tools</a>
+  <button class="tbtn" id="theme" aria-label="Toggle dark mode">◐</button>
+</div></header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <span class="tag">Build It With AI · Episode 9 · free tool</span>
+      <h1>The Estimate-to-Invoice <span>Pipeline</span></h1>
+      <p class="lede">A free Google Sheets + Apps Script tool that carries an accepted estimate into a job and into an invoice with no retyping. Approved change orders reach the bill, a pending change order blocks invoicing loudly, and the status board leads with the money question nothing free answers: which jobs are finished but were never billed, for how much, for how long. A to-the-cent reconciliation prints <strong>DO NOT TRUST THIS BOARD</strong> if the numbers stop tying out.</p>
+      <div class="cta">
+        <a class="btn copper" href="Estimate_to_Invoice_Pipeline_BUNDLE.zip">Download the bundle (31&nbsp;KB zip)</a>
+        <a class="btn ghost" href="#preview">Preview it here first ↓</a>
+      </div>
+    </div>
+    <div class="rig" aria-label="How a job flows through the pipeline">
+      <h3><span>Line diagram · Saddle Ridge sample</span><span>as of 2026-10-03</span></h3>
+      <svg viewBox="0 0 440 210" role="img" aria-label="Estimate to job to invoice to paid, with a leak at finished-but-never-invoiced and a closed valve for pending change orders">
+        <defs>
+          <linearGradient id="cu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--copper-l)"/><stop offset=".5" stop-color="var(--copper)"/><stop offset="1" stop-color="var(--copper-d)"/></linearGradient>
+          <linearGradient id="cuv" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="var(--copper-d)"/><stop offset=".5" stop-color="var(--copper-l)"/><stop offset="1" stop-color="var(--copper-d)"/></linearGradient>
+        </defs>
+        <rect x="18" y="62" width="404" height="18" rx="9" fill="url(#cu)"/>
+        <line x1="26" y1="71" x2="414" y2="71" stroke="var(--water)" stroke-width="4" class="flow" opacity=".85"/>
+        <rect x="188" y="80" width="18" height="60" fill="url(#cuv)"/>
+        <rect x="183" y="136" width="28" height="8" rx="2" fill="var(--copper-d)"/>
+        <g fill="var(--copper-d)"><rect x="92" y="56" width="8" height="30" rx="2"/><rect x="182" y="56" width="8" height="30" rx="2"/><rect x="262" y="56" width="8" height="30" rx="2"/><rect x="342" y="56" width="8" height="30" rx="2"/></g>
+        <g>
+          <circle cx="56" cy="36" r="18" fill="var(--surface)" stroke="var(--steel)" stroke-width="4"/><line x1="56" y1="36" x2="64" y2="26" stroke="var(--valve)" stroke-width="2.5"/>
+          <circle cx="226" cy="36" r="18" fill="var(--surface)" stroke="var(--steel)" stroke-width="4"/><line x1="226" y1="36" x2="238" y2="34" stroke="var(--valve)" stroke-width="2.5"/>
+          <circle cx="386" cy="36" r="18" fill="var(--surface)" stroke="var(--steel)" stroke-width="4"/><line x1="386" y1="36" x2="380" y2="24" stroke="var(--valve)" stroke-width="2.5"/>
+        </g>
+        <g transform="translate(300,82)"><path d="M0 0c-4 6 0 9 0 9s4-3 0-9z" fill="var(--water)" class="drip"/></g>
+        <g transform="translate(312,82)"><path d="M0 0c-4 6 0 9 0 9s4-3 0-9z" fill="var(--water)" class="drip" style="animation-delay:.6s"/></g>
+        <circle cx="197" cy="158" r="13" fill="none" stroke="var(--valve)" stroke-width="5"/><line x1="184" y1="158" x2="210" y2="158" stroke="var(--valve)" stroke-width="4"/><line x1="197" y1="145" x2="197" y2="171" stroke="var(--valve)" stroke-width="4"/>
+        <g font-family="var(--f)" font-size="11" font-weight="700" fill="var(--ink)" letter-spacing="1">
+          <text x="22" y="106">ESTIMATE</text><text x="100" y="106">ACCEPTED → JOB</text><text x="246" y="106" fill="var(--valve)">DONE — NOT BILLED</text><text x="420" y="106" text-anchor="end">PAID</text>
+          <text x="216" y="162" fill="var(--valve)">PENDING CHANGE ORDER</text><text x="216" y="176" fill="var(--mute)" font-weight="400">valve shut · invoicing blocked</text>
+        </g>
+        <g font-family="var(--m)" font-size="11.5" font-weight="700"><text x="246" y="123" fill="var(--valve)">$33,845.44 · 6 jobs</text><text x="246" y="137" fill="var(--mute)" font-weight="400" font-size="10.5">oldest done 136 days ago</text></g>
+      </svg>
+      <p class="cap">Every number on this diagram is the engine's output on the fictional sample. The preview below runs that same engine on it, or on your own CSVs.</p>
+    </div>
+  </section>
+
+  <div class="sec"><span class="flange"></span><h2>What's in it</h2><span class="pipe"></span><span class="flange"></span></div>
+  <div class="grid3">
+    <div class="panel bolted fact"><span class="lbl">The kit</span>
+      <ul>
+        <li><code>pipeline.gs</code> — the full Apps Script engine (also published beside this page as <a href="pipeline.gs">pipeline.gs</a>)</li>
+        <li>Setup instructions and the sheet layout</li>
+        <li>8 CSVs of fictional sample data (Saddle Ridge Exteriors — all names and emails made up, @example.com)</li>
+        <li>The three exact prompts typed on camera in the episode</li>
+      </ul>
+    </div>
+    <div class="panel bolted fact leak"><span class="lbl">What it found on the sample business</span>
+      <ul>
+        <li>6 finished jobs that were never invoiced — <strong>$33,845.44</strong>, the oldest done 136 days ago</li>
+        <li>An earlier build that matched invoices by customer name saw only 5 of the 6, and called the oldest 62 days</li>
+        <li>8 of 17 invoices underbilled by a combined <strong>$3,244.31</strong> — deposits taken off before tax, and approved change orders that never reached the bill</li>
+      </ul>
+    </div>
+    <div class="panel bolted fact test"><span class="lbl">How it was tested</span>
+      <p>The shipped engine was checked against an independent Python implementation on 240 generated businesses — 166,836 fields compared, zero disagreements — plus 37 functional tests and a settings sweep where every setting is proven to change the output on the shipping sample data. The episode shows the wrong turns too; they're part of the point.</p>
+    </div>
+  </div>
+
+  <div class="sec" id="preview"><span class="flange"></span><h2>Preview it here first</h2><span class="pipe"></span><span class="flange"></span></div>
+  <p class="intro">Runs the exact <code>pipeline.gs</code> below — its <code>computePipeline</code> engine, the same one the Sheet's “Rebuild status board” calls — on the fictional sample or on your own tab exports. Everything stays in this browser tab; nothing is uploaded, and nothing is converted or invoiced. The real tool lives in your Google Sheet.</p>
+  <div class="panel deck">
+    <label class="drop" id="drop">
+      <input type="file" id="files" multiple accept=".csv,text/csv" aria-label="Choose your tab CSVs">
+      <span class="valveico" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16"/></svg></span>
+      <span><strong>Drop your tab CSVs here</strong><span class="hint">or click to choose — select them all at once. Each file is matched by its header row (or its name for Settings).</span>
+      <div class="cols">estimates · estimate_lines · jobs · job_events · change_orders · invoices · payments · settings (optional)</div></span>
+    </label>
+    <div class="slots" id="slots"></div>
+    <div class="dials">
+      <div class="dial"><label for="s_tax">Sales tax rate %</label><input id="s_tax" inputmode="decimal" value="7.4"></div>
+      <div class="dial"><label for="s_over">Invoice overdue after (days)</label><input id="s_over" inputmode="numeric" value="30"></div>
+      <div class="dial"><label for="s_stale">Job stalled after (days)</label><input id="s_stale" inputmode="numeric" value="14"></div>
+      <div class="dial"><label for="s_paid">Show paid from last (days)</label><input id="s_paid" inputmode="numeric" value="30"></div>
+      <div class="dial"><label for="s_asof">As-of date (blank = today)</label><input id="s_asof" placeholder="YYYY-MM-DD" value=""></div>
+    </div>
+    <div class="acts">
+      <button class="btn copper" id="sample">Try the sample business</button>
+      <button class="btn ghost" id="run">Rebuild the board</button>
+      <span class="small">Saddle Ridge Exteriors · 64 estimates · fictional (@example.com)</span>
+      <span class="sp"></span>
+      <button class="btn ghost" id="csv" disabled>Findings CSV</button>
+      <button class="btn ghost" id="print" disabled>Print / PDF</button>
+    </div>
+    <div class="err" id="err" role="alert"></div>
+  </div>
+
+  <div class="empty" id="empty"><b>Line is dry</b>Press “Try the sample business”, or drop in your tab exports, to see the status board the Sheet would build.</div>
+
+  <div id="out" class="hidden">
+    <div class="banner bad" id="banner" role="alert"><div class="ic">!</div><div><h2>DO NOT TRUST THIS BOARD</h2><p id="bannerwhy"></p></div></div>
+    <div class="banner good" id="okbanner"><div class="ic">✓</div><div><h2>Reconciliation ties out</h2><p id="okwhy"></p></div></div>
+
+    <div class="panel" style="padding:8px 12px 12px">
+      <div class="btitle"><span>Status board</span><span class="ptag" id="asof"></span><span class="tot small" id="flowtot"></span></div>
+      <div class="line" id="line"></div>
+      <div class="branch" id="branch"></div>
+    </div>
+
+    <div class="kpis">
+      <div class="panel kpi hot"><div class="k">Finished, never invoiced</div><div class="v" id="k_unbilled">—</div><div class="d" id="k_unbilledd"></div></div>
+      <div class="panel kpi"><div class="k">Overdue invoices</div><div class="v" id="k_overdue">—</div><div class="d" id="k_overdued"></div></div>
+      <div class="panel kpi"><div class="k">Blocked by change orders</div><div class="v" id="k_blocked">—</div><div class="d">valve shut until approved</div></div>
+      <div class="panel kpi"><div class="k">Out as estimates</div><div class="v" id="k_waiting">—</div><div class="d">waiting on customers</div></div>
+    </div>
+
+    <div id="buckets"></div>
+    <div id="exc"></div>
+
+    <div class="grid2" style="margin-top:14px">
+      <div class="panel"><div class="btitle"><span>Every invoice, tied to the cent</span></div><div class="tblwrap" id="recon"></div></div>
+      <div class="panel"><div class="btitle"><span>Self-audit</span><span class="tot small">from the engine's reconciliation</span></div><div class="audit" id="audit"></div></div>
+    </div>
+  </div>
+
+  <details class="panel code"><summary>See the exact code this page runs (pipeline.gs) <button class="btn ghost" id="copy" type="button" style="margin-left:10px;padding:6px 12px">Copy pipeline.gs</button></summary><pre id="gsview"></pre></details>
+
+  <footer>
+    <div>From the YouTube series <strong>Build It With AI</strong> — Episode 9, "Finished, Never Billed." Built with AI on camera; every number above is engine output, not copy.</div>
+    <div>Sample data is fictional (Saddle Ridge Exteriors; @example.com). A record-keeping aid, not accounting, tax or legal advice.</div>
+    <div><a href="https://www.youtube.com/@jonathangatz" target="_blank" rel="noopener">Build It With AI on YouTube</a> · <a href="https://jonathangeorgegatz.github.io/tools/" target="_blank" rel="noopener">all the free tools</a></div>
+  </footer>
+</main>
+
+<script id="gs" type="text/plain">/** THE ESTIMATE-TO-INVOICE PIPELINE - Google Sheets + Apps Script
+ *  Build It With AI - Episode 9. Free to use. Sample data is fictional (@example.com).
+ *
+ *  SET-UP (one time, ~2 minutes):
+ *   1. Open a new Google Sheet.
+ *   2. Extensions -> Apps Script, delete whatever is in the editor, paste this
+ *      whole file, hit the disk icon to save.
+ *   3. Reload the spreadsheet tab. A "Pipeline" menu appears.
+ *   4. Pipeline -> "Set up tabs + sample data" to see it working, or create the
+ *      same tabs with your own rows (headers in each tab must match).
+ *   5. Pipeline -> "Rebuild status board".
+ */
+/** The Estimate-to-Invoice Pipeline — core engine (final).
+ *  Build It With AI, Episode 9. Pure compute: no SpreadsheetApp in here, so the
+ *  same code runs in Apps Script, in a browser, and in the test harness.
+ *
+ *  SPEC (the one both implementations are held to):
+ *  - Money: round half up to cents at every defined step (r2).
+ *  - Estimate: subtotal = sum of r2(qty*unit_price); taxableBase = taxable lines only;
+ *    estTax = r2(taxableBase * rate); estTotal = r2(subtotal + estTax).
+ *  - Deposit: fixed at acceptance = r2(estTotal * deposit_pct/100). Change orders
+ *    never change the deposit.
+ *  - Invoice amount for a job: snapshot of the accepted estimate's lines PLUS every
+ *    APPROVED change order (change orders are taxable). invSub = r2(subtotal + sumCO);
+ *    invTaxBase = r2(taxableBase + sumCO); invTax = r2(invTaxBase * rate);
+ *    invTotal = r2(invSub + invTax); amountDue = r2(invTotal - deposit).
+ *  - A PENDING change order (approved blank) BLOCKS invoicing: the job is not
+ *    "ready to invoice" and never silently drops the pending work.
+ *  - Job stage from events: DONE > STARTED > SCHEDULED (highest wins; NOTE never
+ *    changes the stage, only counts as activity). Jobs are matched to invoices by
+ *    job_id — never by customer.
+ *  - Invoice status: paid = sum of its payments; PAID if balance <= 0.005;
+ *    PARTIAL if 0 < paid < due; OVERDUE if unpaid/partial and daysSince(date_sent)
+ *    > overdue_days; else SENT.
+ *  - Stalled: STARTED (not DONE) and no event of any kind within stale_days.
+ *  - Board buckets, in order: WAITING (SENT estimates), ACCEPTED_NOT_STARTED,
+ *    IN_PROGRESS, STALLED, BLOCKED (pending CO), DONE_NOT_INVOICED, INVOICED
+ *    (incl. OVERDUE flag), PAID (payments within paid_window_days).
+ *  - Reconciliation must tie to the cent: for every invoice,
+ *    amountDue = paid + balance; and board value conservation: every ACCEPTED
+ *    estimate lands in exactly one of {no-job exception, job bucket}.
+ */
+function r2(x) { return Math.round(x * 100 + (x >= 0 ? 0 : -0)) / 100; }
+function days(a, b) { // whole days from a to b (ISO strings), UTC
+  return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000);
+}
+
+function computePipeline(data, settings) {
+  var rate = settings.tax_rate_pct / 100;
+  var asOf = data.as_of;
+  var linesBy = {};
+  data.estimate_lines.forEach(function (l) {
+    (linesBy[l.est_id] = linesBy[l.est_id] || []).push(l);
+  });
+  var estBy = {}, est = [];
+  data.estimates.forEach(function (e) {
+    var sub = 0, taxable = 0;
+    (linesBy[e.est_id] || []).forEach(function (l) {
+      var v = r2(l.qty * l.unit_price);
+      sub = r2(sub + v);
+      if (l.taxable === "Y") taxable = r2(taxable + v);
+    });
+    var estTax = r2(taxable * rate), estTotal = r2(sub + estTax);
+    var deposit = e.status === "ACCEPTED" ? r2(estTotal * e.deposit_pct / 100) : 0;
+    var row = { est_id: e.est_id, customer: e.customer, status: e.status,
+      date_sent: e.date_sent, accepted_date: e.accepted_date,
+      subtotal: sub, taxableBase: taxable, estTax: estTax, estTotal: estTotal,
+      deposit: deposit, deposit_pct: e.deposit_pct,
+      waitingDays: e.status === "SENT" ? days(e.date_sent, asOf) : 0 };
+    estBy[e.est_id] = row; est.push(row);
+  });
+
+  var evBy = {}, coBy = {};
+  data.job_events.forEach(function (ev) { (evBy[ev.job_id] = evBy[ev.job_id] || []).push(ev); });
+  data.change_orders.forEach(function (c) { (coBy[c.job_id] = coBy[c.job_id] || []).push(c); });
+  var invByJob = {};
+  data.invoices.forEach(function (i) { invByJob[i.job_id] = i; });   // by JOB ID (v1 matched by customer; that hid every repeat customer's second job)
+  var payBy = {};
+  data.payments.forEach(function (p) { (payBy[p.inv_id] = payBy[p.inv_id] || []).push(p); });
+
+  var ORDER = { SCHEDULED: 1, STARTED: 2, DONE: 3 };
+  var jobs = [], jobByEst = {};
+  data.jobs.forEach(function (j) {
+    var e = estBy[j.est_id];
+    var evs = (evBy[j.job_id] || []).slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    var stage = 0, doneDate = "", startDate = "", lastActivity = j.created_date;
+    evs.forEach(function (ev) {
+      if (ev.date > lastActivity) lastActivity = ev.date;
+      var o = ORDER[ev.event] || 0;              // NOTE -> 0: activity, never a stage
+      if (o > stage) stage = o;
+      if (ev.event === "DONE" && !doneDate) doneDate = ev.date;
+      if (ev.event === "STARTED" && !startDate) startDate = ev.date;
+    });
+    var cos = coBy[j.job_id] || [];
+    var sumApproved = 0, pending = 0;
+    cos.forEach(function (c) {
+      if (c.approved === "Y") sumApproved = r2(sumApproved + c.amount);
+      else if (c.approved !== "N") pending++;
+    });
+    var invSub = r2(e.subtotal + sumApproved);
+    var invTaxBase = r2(e.taxableBase + sumApproved);
+    var invTax = r2(invTaxBase * rate);
+    var invTotal = r2(invSub + invTax);
+    var amountDue = r2(invTotal - e.deposit);
+    var row = { job_id: j.job_id, est_id: j.est_id, customer: e.customer,
+      created_date: j.created_date, stage: stage, doneDate: doneDate,
+      startDate: startDate, lastActivity: lastActivity,
+      pendingCOs: pending, approvedCOTotal: sumApproved,
+      invSub: invSub, invTax: invTax, invTotal: invTotal,
+      deposit: e.deposit, amountDue: amountDue,
+      stalled: stage === 2 && days(lastActivity, asOf) > settings.stale_days,
+      idleDays: days(lastActivity, asOf),
+      invoice: invByJob[j.job_id] ? invByJob[j.job_id].inv_id : "" };
+    jobs.push(row); jobByEst[j.est_id] = row;
+  });
+
+  var invoices = data.invoices.map(function (i) {
+    var j = null;
+    for (var k = 0; k < jobs.length; k++) if (jobs[k].job_id === i.job_id) j = jobs[k];
+    var paid = 0;
+    (payBy[i.inv_id] || []).forEach(function (p) { paid = r2(paid + p.amount); });
+    var due = j ? j.amountDue : 0;
+    var balance = r2(due - paid);
+    var age = days(i.date_sent, asOf);
+    var status = balance <= 0.005 ? "PAID"
+      : (age > settings.overdue_days ? "OVERDUE" : (paid > 0 ? "PARTIAL" : "SENT"));
+    return { inv_id: i.inv_id, job_id: i.job_id, customer: j ? j.customer : "?",
+      date_sent: i.date_sent, amountDue: due, paid: paid, balance: balance,
+      ageDays: age, status: status,
+      overpaid: balance < -0.005,
+      lastPay: (payBy[i.inv_id] || []).reduce(function (m, p) { return p.date > m ? p.date : m; }, "") };
+  });
+
+  // ---- board ----
+  var board = [], exceptions = [];
+  est.forEach(function (e) {
+    if (e.status === "SENT")
+      board.push({ bucket: "WAITING", id: e.est_id, customer: e.customer,
+        value: e.estTotal, daysLabel: e.waitingDays });
+    if (e.status === "ACCEPTED" && !jobByEst[e.est_id])
+      exceptions.push({ kind: "ACCEPTED_NO_JOB", id: e.est_id, customer: e.customer,
+        value: e.estTotal, daysLabel: days(e.accepted_date, asOf) });
+  });
+  jobs.forEach(function (j) {
+    if (j.invoice) return;                        // invoiced jobs live on the invoice list
+    if (j.pendingCOs > 0)
+      board.push({ bucket: "BLOCKED", id: j.job_id, customer: j.customer,
+        value: j.amountDue, daysLabel: j.idleDays });
+    else if (j.stage === 3)
+      board.push({ bucket: "DONE_NOT_INVOICED", id: j.job_id, customer: j.customer,
+        value: j.amountDue, daysLabel: days(j.doneDate, asOf) });
+    else if (j.stage === 2)
+      board.push({ bucket: j.stalled ? "STALLED" : "IN_PROGRESS", id: j.job_id,
+        customer: j.customer, value: j.amountDue, daysLabel: j.idleDays });
+    else
+      board.push({ bucket: "ACCEPTED_NOT_STARTED", id: j.job_id, customer: j.customer,
+        value: j.amountDue, daysLabel: days(j.created_date, asOf) });
+  });
+  invoices.forEach(function (v) {
+    if (v.status === "PAID") {
+      if (days(v.lastPay || v.date_sent, asOf) <= settings.paid_window_days)
+        board.push({ bucket: "PAID", id: v.inv_id, customer: v.customer,
+          value: v.amountDue, daysLabel: days(v.lastPay || v.date_sent, asOf) });
+    } else {
+      board.push({ bucket: "INVOICED", id: v.inv_id, customer: v.customer,
+        value: v.balance, daysLabel: v.ageDays,
+        flag: v.status === "OVERDUE" ? "OVERDUE" : (v.status === "PARTIAL" ? "PARTIAL" : "") });
+    }
+    if (v.overpaid)
+      exceptions.push({ kind: "OVERPAID", id: v.inv_id, customer: v.customer,
+        value: r2(-v.balance), daysLabel: v.ageDays });
+  });
+
+  function sumBucket(name) {
+    var t = 0;
+    board.forEach(function (b) { if (b.bucket === name) t = r2(t + b.value); });
+    return t;
+  }
+  var totals = {
+    waiting: sumBucket("WAITING"),
+    unbilled: sumBucket("DONE_NOT_INVOICED"),
+    blocked: sumBucket("BLOCKED"),
+    inProgress: r2(sumBucket("IN_PROGRESS") + sumBucket("STALLED")),
+    outstanding: sumBucket("INVOICED"),
+    overdue: 0, overdueCount: 0, unbilledCount: 0, oldestUnbilledDays: 0
+  };
+  board.forEach(function (b) {
+    if (b.bucket === "INVOICED" && b.flag === "OVERDUE") { totals.overdue = r2(totals.overdue + b.value); totals.overdueCount++; }
+    if (b.bucket === "DONE_NOT_INVOICED") { totals.unbilledCount++; if (b.daysLabel > totals.oldestUnbilledDays) totals.oldestUnbilledDays = b.daysLabel; }
+  });
+
+  // ---- reconciliation: every invoice must tie to the cent ----
+  var reconOK = true, reconRows = [];
+  invoices.forEach(function (v) {
+    var tie = r2(v.paid + v.balance);
+    var ok = Math.abs(tie - v.amountDue) <= 0.005;
+    if (!ok) reconOK = false;
+    reconRows.push({ inv_id: v.inv_id, due: v.amountDue, paid: v.paid, balance: v.balance, ok: ok });
+  });
+  var accepted = est.filter(function (e) { return e.status === "ACCEPTED"; }).length;
+  var placed = jobs.length + exceptions.filter(function (x) { return x.kind === "ACCEPTED_NO_JOB"; }).length;
+  if (placed !== accepted) reconOK = false;
+
+  return { estimates: est, jobs: jobs, invoices: invoices, board: board,
+    exceptions: exceptions, totals: totals,
+    reconciliation: { ok: reconOK, rows: reconRows, accepted: accepted, placed: placed } };
+}
+
+
+
+/* ================= Apps Script glue (sheets in, board out) ================= */
+
+var TABS = {
+  estimates: ["est_id","customer","email","date_sent","status","accepted_date","deposit_pct"],
+  estimate_lines: ["est_id","item","qty","unit_price","taxable"],
+  jobs: ["job_id","est_id","created_date"],
+  job_events: ["job_id","date","event"],
+  change_orders: ["co_id","job_id","date","description","amount","approved"],
+  invoices: ["inv_id","job_id","date_sent"],
+  payments: ["pay_id","inv_id","date","amount"]
+};
+var TAB_TITLES = { estimates: "Estimates", estimate_lines: "Estimate Lines", jobs: "Jobs",
+  job_events: "Job Events", change_orders: "Change Orders", invoices: "Invoices", payments: "Payments" };
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu("Pipeline")
+    .addItem("Set up tabs + sample data", "setupSampleData")
+    .addItem("Rebuild status board", "rebuildBoard")
+    .addItem("Convert accepted estimates to jobs", "convertAccepted")
+    .addItem("Create invoices for ready jobs", "createInvoices")
+    .addToUi();
+}
+
+function isoToday_() {
+  return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+}
+function cellStr_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), "yyyy-MM-dd");
+  return String(v);
+}
+
+function readSettings_(ss) {
+  var sh = ss.getSheetByName("Settings");
+  var s = { tax_rate_pct: 7.4, overdue_days: 30, stale_days: 14, paid_window_days: 30, as_of: "" };
+  if (!sh) return s;
+  var vals = sh.getDataRange().getValues();
+  for (var i = 0; i < vals.length; i++) {
+    var k = String(vals[i][0]).trim(), v = vals[i][1];
+    if (k === "Sales tax rate %") s.tax_rate_pct = Number(v);
+    if (k === "Invoice overdue after (days)") s.overdue_days = Number(v);
+    if (k === "Job stalled after (days)") s.stale_days = Number(v);
+    if (k === "Show paid from last (days)") s.paid_window_days = Number(v);
+    if (k === "As-of date (blank = today)" && v) s.as_of = cellStr_(v);
+  }
+  return s;
+}
+
+function readTable_(ss, key) {
+  var sh = ss.getSheetByName(TAB_TITLES[key]);
+  if (!sh) throw new Error("Missing tab: " + TAB_TITLES[key]);
+  var vals = sh.getDataRange().getValues();
+  var head = vals[0].map(function (h) { return String(h).trim().toLowerCase().replace(/ /g, "_"); });
+  var rows = [];
+  for (var r = 1; r < vals.length; r++) {
+    if (String(vals[r][0]) === "") continue;
+    var o = {};
+    for (var c = 0; c < head.length; c++) {
+      var v = vals[r][c];
+      if (["qty","unit_price","amount","deposit_pct"].indexOf(head[c]) >= 0) v = Number(v);
+      else v = cellStr_(v);
+      o[head[c]] = v;
+    }
+    rows.push(o);
+  }
+  return rows;
+}
+
+function readData_(ss, settings) {
+  return {
+    as_of: settings.as_of || isoToday_(),
+    estimates: readTable_(ss, "estimates"),
+    estimate_lines: readTable_(ss, "estimate_lines"),
+    jobs: readTable_(ss, "jobs"),
+    job_events: readTable_(ss, "job_events"),
+    change_orders: readTable_(ss, "change_orders"),
+    invoices: readTable_(ss, "invoices"),
+    payments: readTable_(ss, "payments")
+  };
+}
+
+var BUCKET_TITLES = {
+  WAITING: "WAITING ON CUSTOMER (estimate out)",
+  ACCEPTED_NOT_STARTED: "ACCEPTED - NOT STARTED",
+  IN_PROGRESS: "IN PROGRESS",
+  STALLED: "STALLED - no activity past the limit",
+  BLOCKED: "BLOCKED - change order awaiting approval",
+  DONE_NOT_INVOICED: "DONE - NEVER INVOICED",
+  INVOICED: "INVOICED - AWAITING PAYMENT",
+  PAID: "PAID (recent)"
+};
+var BUCKET_ORDER = ["DONE_NOT_INVOICED","BLOCKED","STALLED","INVOICED","IN_PROGRESS",
+                    "ACCEPTED_NOT_STARTED","WAITING","PAID"];
+
+function rebuildBoard() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var settings = readSettings_(ss);
+  var data = readData_(ss, settings);
+  var rep = computePipeline(data, settings);
+  var sh = ss.getSheetByName("Status Board") || ss.insertSheet("Status Board");
+  sh.clearContents();
+  var rows = [["SADDLE RIDGE STATUS BOARD", "as of " + data.as_of, "", ""]];
+  rows.push(["Finished, never invoiced", rep.totals.unbilled,
+             rep.totals.unbilledCount + " job(s), oldest " + rep.totals.oldestUnbilledDays + " days", ""]);
+  rows.push(["Overdue invoices", rep.totals.overdue, rep.totals.overdueCount + " invoice(s)", ""]);
+  rows.push(["Blocked by change orders", rep.totals.blocked, "", ""]);
+  rows.push(["Out as estimates", rep.totals.waiting, "", ""]);
+  rows.push(["", "", "", ""]);
+  BUCKET_ORDER.forEach(function (bk) {
+    var items = rep.board.filter(function (b) { return b.bucket === bk; })
+      .sort(function (a, b) { return b.value - a.value; });
+    if (!items.length) return;
+    rows.push([BUCKET_TITLES[bk], "", "", ""]);
+    rows.push(["who", "value", "days", "flag"]);
+    items.forEach(function (b) {
+      rows.push([b.customer + "  (" + b.id + ")", b.value, b.daysLabel, b.flag || ""]);
+    });
+    rows.push(["", "", "", ""]);
+  });
+  if (rep.exceptions.length) {
+    rows.push(["NEEDS A DECISION", "", "", ""]);
+    rep.exceptions.forEach(function (x) {
+      rows.push([x.customer + "  (" + x.id + ")", x.value, x.daysLabel, x.kind]);
+    });
+    rows.push(["", "", "", ""]);
+  }
+  rows.push(["Reconciliation", rep.reconciliation.ok ? "TIES OUT" : "DOES NOT TIE - do not trust this board",
+             rep.reconciliation.placed + "/" + rep.reconciliation.accepted + " accepted estimates placed", ""]);
+  sh.getRange(1, 1, rows.length, 4).setValues(rows);
+  return rep;
+}
+
+function convertAccepted() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var settings = readSettings_(ss);
+  var data = readData_(ss, settings);
+  var have = {};
+  data.jobs.forEach(function (j) { have[j.est_id] = true; });
+  var maxN = 2000;
+  data.jobs.forEach(function (j) {
+    var n = Number(String(j.job_id).replace(/\D/g, "")); if (n > maxN) maxN = n;
+  });
+  var sh = ss.getSheetByName(TAB_TITLES.jobs);
+  var added = 0;
+  data.estimates.forEach(function (e) {
+    if (e.status !== "ACCEPTED" || have[e.est_id]) return;
+    maxN++; added++;
+    sh.appendRow(["J-" + maxN, e.est_id, data.as_of]);
+  });
+  return added;
+}
+
+function createInvoices() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var settings = readSettings_(ss);
+  var data = readData_(ss, settings);
+  var rep = computePipeline(data, settings);
+  var sh = ss.getSheetByName(TAB_TITLES.invoices);
+  var maxN = 5000;
+  data.invoices.forEach(function (i) {
+    var n = Number(String(i.inv_id).replace(/\D/g, "")); if (n > maxN) maxN = n;
+  });
+  var made = 0, blocked = 0;
+  rep.jobs.forEach(function (j) {
+    if (j.invoice || j.stage !== 3) return;
+    if (j.pendingCOs > 0) { blocked++; return; }   // never invoice past a pending change order
+    maxN++; made++;
+    sh.appendRow(["INV-" + maxN, j.job_id, data.as_of]);
+  });
+  return { made: made, blocked: blocked };
+}
+
+function setupSampleData() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var fx = JSON.parse(SAMPLE_JSON);
+  Object.keys(TABS).forEach(function (key) {
+    var title = TAB_TITLES[key];
+    var sh = ss.getSheetByName(title) || ss.insertSheet(title);
+    sh.clearContents();
+    var head = TABS[key];
+    var rows = [head];
+    fx[key].forEach(function (o) {
+      rows.push(head.map(function (h) { return o[h] !== undefined ? o[h] : ""; }));
+    });
+    sh.getRange(1, 1, rows.length, head.length).setValues(rows);
+  });
+  var st = ss.getSheetByName("Settings") || ss.insertSheet("Settings");
+  st.clearContents();
+  st.getRange(1, 1, 5, 2).setValues([
+    ["Sales tax rate %", fx.settings.tax_rate_pct],
+    ["Invoice overdue after (days)", fx.settings.overdue_days],
+    ["Job stalled after (days)", fx.settings.stale_days],
+    ["Show paid from last (days)", fx.settings.paid_window_days],
+    ["As-of date (blank = today)", fx.as_of]
+  ]);
+}
+
+
+
+var SAMPLE_JSON = "{\"as_of\":\"2026-10-03\",\"settings\":{\"tax_rate_pct\":7.4,\"overdue_days\":30,\"stale_days\":14,\"paid_window_days\":30},\"estimates\":[{\"est_id\":\"E-1001\",\"customer\":\"Stu Verhoeven\",\"email\":\"stu.verhoeven@example.com\",\"date_sent\":\"2026-07-15\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-07-25\",\"deposit_pct\":50},{\"est_id\":\"E-1002\",\"customer\":\"Nadia Farwell\",\"email\":\"nadia.farwell@example.com\",\"date_sent\":\"2026-03-30\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1003\",\"customer\":\"Dale Ames\",\"email\":\"dale.ames@example.com\",\"date_sent\":\"2026-09-15\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":0},{\"est_id\":\"E-1004\",\"customer\":\"Oscar Kowalczyk\",\"email\":\"oscar.kowalczyk@example.com\",\"date_sent\":\"2026-07-13\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-07-14\",\"deposit_pct\":25},{\"est_id\":\"E-1005\",\"customer\":\"Rhoda Mares\",\"email\":\"rhoda.mares@example.com\",\"date_sent\":\"2026-07-26\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":0},{\"est_id\":\"E-1006\",\"customer\":\"Stu Verhoeven\",\"email\":\"stu.verhoeven@example.com\",\"date_sent\":\"2026-06-12\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-06-22\",\"deposit_pct\":30},{\"est_id\":\"E-1007\",\"customer\":\"Anneke Yoon\",\"email\":\"anneke.yoon@example.com\",\"date_sent\":\"2026-07-21\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-07-26\",\"deposit_pct\":0},{\"est_id\":\"E-1008\",\"customer\":\"Nadia Whitfield\",\"email\":\"nadia.whitfield@example.com\",\"date_sent\":\"2026-05-31\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":50},{\"est_id\":\"E-1009\",\"customer\":\"Anneke Yoon\",\"email\":\"anneke.yoon@example.com\",\"date_sent\":\"2026-04-16\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-04-27\",\"deposit_pct\":30},{\"est_id\":\"E-1010\",\"customer\":\"Mack Whitfield\",\"email\":\"mack.whitfield@example.com\",\"date_sent\":\"2026-07-21\",\"status\":\"DECLINED\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1011\",\"customer\":\"Petra Whitfield\",\"email\":\"petra.whitfield@example.com\",\"date_sent\":\"2026-04-16\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":50},{\"est_id\":\"E-1012\",\"customer\":\"Rhoda Whitfield\",\"email\":\"rhoda.whitfield@example.com\",\"date_sent\":\"2026-09-22\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":50},{\"est_id\":\"E-1013\",\"customer\":\"Priya Farwell\",\"email\":\"priya.farwell@example.com\",\"date_sent\":\"2026-05-03\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-05-09\",\"deposit_pct\":25},{\"est_id\":\"E-1014\",\"customer\":\"Priya Ames\",\"email\":\"priya.ames@example.com\",\"date_sent\":\"2026-03-29\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1015\",\"customer\":\"Priya Abara\",\"email\":\"priya.abara@example.com\",\"date_sent\":\"2026-07-07\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-07-11\",\"deposit_pct\":0},{\"est_id\":\"E-1016\",\"customer\":\"Gideon Kowalczyk\",\"email\":\"gideon.kowalczyk@example.com\",\"date_sent\":\"2026-06-23\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-06-25\",\"deposit_pct\":25},{\"est_id\":\"E-1017\",\"customer\":\"Odile Calloway\",\"email\":\"odile.calloway@example.com\",\"date_sent\":\"2026-09-06\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-09-17\",\"deposit_pct\":25},{\"est_id\":\"E-1018\",\"customer\":\"Garrett Whitfield\",\"email\":\"garrett.whitfield@example.com\",\"date_sent\":\"2026-04-10\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-04-21\",\"deposit_pct\":25},{\"est_id\":\"E-1019\",\"customer\":\"Carlene Strand\",\"email\":\"carlene.strand@example.com\",\"date_sent\":\"2026-08-29\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1020\",\"customer\":\"Marcy Reyes-Soto\",\"email\":\"marcy.reyes-soto@example.com\",\"date_sent\":\"2026-08-12\",\"status\":\"DECLINED\",\"accepted_date\":\"\",\"deposit_pct\":50},{\"est_id\":\"E-1021\",\"customer\":\"Boyd Druitt\",\"email\":\"boyd.druitt@example.com\",\"date_sent\":\"2026-07-17\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-07-25\",\"deposit_pct\":30},{\"est_id\":\"E-1022\",\"customer\":\"Oscar Druitt\",\"email\":\"oscar.druitt@example.com\",\"date_sent\":\"2026-09-28\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-10-02\",\"deposit_pct\":0},{\"est_id\":\"E-1023\",\"customer\":\"Carlene Seversen\",\"email\":\"carlene.seversen@example.com\",\"date_sent\":\"2026-06-28\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":25},{\"est_id\":\"E-1024\",\"customer\":\"Carlene Whitfield\",\"email\":\"carlene.whitfield@example.com\",\"date_sent\":\"2026-06-15\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-06-27\",\"deposit_pct\":50},{\"est_id\":\"E-1025\",\"customer\":\"Lou Ames\",\"email\":\"lou.ames@example.com\",\"date_sent\":\"2026-08-24\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":50},{\"est_id\":\"E-1026\",\"customer\":\"Walt Belliveau\",\"email\":\"walt.belliveau@example.com\",\"date_sent\":\"2026-06-08\",\"status\":\"DECLINED\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1027\",\"customer\":\"Rhoda Strand\",\"email\":\"rhoda.strand@example.com\",\"date_sent\":\"2026-03-25\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-03-28\",\"deposit_pct\":0},{\"est_id\":\"E-1028\",\"customer\":\"Lou Druitt\",\"email\":\"lou.druitt@example.com\",\"date_sent\":\"2026-07-13\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1029\",\"customer\":\"Walt Mares\",\"email\":\"walt.mares@example.com\",\"date_sent\":\"2026-08-09\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":25},{\"est_id\":\"E-1030\",\"customer\":\"Esteban Lindqvist\",\"email\":\"esteban.lindqvist@example.com\",\"date_sent\":\"2026-08-11\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":0},{\"est_id\":\"E-1031\",\"customer\":\"Sabrina Whitfield\",\"email\":\"sabrina.whitfield@example.com\",\"date_sent\":\"2026-07-11\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1032\",\"customer\":\"Boyd Camm\",\"email\":\"boyd.camm@example.com\",\"date_sent\":\"2026-05-01\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-05-09\",\"deposit_pct\":50},{\"est_id\":\"E-1033\",\"customer\":\"Lou Pike\",\"email\":\"lou.pike@example.com\",\"date_sent\":\"2026-08-21\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1034\",\"customer\":\"Marcy Brandt\",\"email\":\"marcy.brandt@example.com\",\"date_sent\":\"2026-05-02\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":0},{\"est_id\":\"E-1035\",\"customer\":\"Mabel Calloway\",\"email\":\"mabel.calloway@example.com\",\"date_sent\":\"2026-09-25\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1036\",\"customer\":\"Fern Ames\",\"email\":\"fern.ames@example.com\",\"date_sent\":\"2026-05-09\",\"status\":\"DECLINED\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1037\",\"customer\":\"Hollis Lindqvist\",\"email\":\"hollis.lindqvist@example.com\",\"date_sent\":\"2026-09-10\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-09-14\",\"deposit_pct\":50},{\"est_id\":\"E-1038\",\"customer\":\"Mack Camm\",\"email\":\"mack.camm@example.com\",\"date_sent\":\"2026-06-10\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1039\",\"customer\":\"Junie Reyes-Soto\",\"email\":\"junie.reyes-soto@example.com\",\"date_sent\":\"2026-07-18\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-07-22\",\"deposit_pct\":25},{\"est_id\":\"E-1040\",\"customer\":\"Mack Reyes-Soto\",\"email\":\"mack.reyes-soto@example.com\",\"date_sent\":\"2026-08-14\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":0},{\"est_id\":\"E-1041\",\"customer\":\"Junie Brandt\",\"email\":\"junie.brandt@example.com\",\"date_sent\":\"2026-03-31\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-04-08\",\"deposit_pct\":30},{\"est_id\":\"E-1042\",\"customer\":\"Stu Salandra\",\"email\":\"stu.salandra@example.com\",\"date_sent\":\"2026-07-05\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-07-09\",\"deposit_pct\":0},{\"est_id\":\"E-1043\",\"customer\":\"Mabel Pettigrew\",\"email\":\"mabel.pettigrew@example.com\",\"date_sent\":\"2026-04-04\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-04-16\",\"deposit_pct\":50},{\"est_id\":\"E-1044\",\"customer\":\"Priya Dinh\",\"email\":\"priya.dinh@example.com\",\"date_sent\":\"2026-07-24\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1045\",\"customer\":\"Clive Dinh\",\"email\":\"clive.dinh@example.com\",\"date_sent\":\"2026-04-12\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-04-16\",\"deposit_pct\":0},{\"est_id\":\"E-1046\",\"customer\":\"Imogen Pettigrew\",\"email\":\"imogen.pettigrew@example.com\",\"date_sent\":\"2026-04-08\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-04-11\",\"deposit_pct\":0},{\"est_id\":\"E-1047\",\"customer\":\"Dale Reyes-Soto\",\"email\":\"dale.reyes-soto@example.com\",\"date_sent\":\"2026-05-18\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-05-30\",\"deposit_pct\":0},{\"est_id\":\"E-1048\",\"customer\":\"Burt Pike\",\"email\":\"burt.pike@example.com\",\"date_sent\":\"2026-08-22\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-09-01\",\"deposit_pct\":25},{\"est_id\":\"E-1049\",\"customer\":\"Petra Brandt\",\"email\":\"petra.brandt@example.com\",\"date_sent\":\"2026-05-04\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":0},{\"est_id\":\"E-1050\",\"customer\":\"Rhoda Okafor\",\"email\":\"rhoda.okafor@example.com\",\"date_sent\":\"2026-03-17\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":0},{\"est_id\":\"E-1051\",\"customer\":\"Junie Belliveau\",\"email\":\"junie.belliveau@example.com\",\"date_sent\":\"2026-09-05\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-09-12\",\"deposit_pct\":30},{\"est_id\":\"E-1052\",\"customer\":\"Mabel Belliveau\",\"email\":\"mabel.belliveau@example.com\",\"date_sent\":\"2026-08-29\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":25},{\"est_id\":\"E-1053\",\"customer\":\"Mack Dinh\",\"email\":\"mack.dinh@example.com\",\"date_sent\":\"2026-03-27\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1054\",\"customer\":\"Carlene Abara\",\"email\":\"carlene.abara@example.com\",\"date_sent\":\"2026-08-30\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-09-03\",\"deposit_pct\":0},{\"est_id\":\"E-1055\",\"customer\":\"Walt Pike\",\"email\":\"walt.pike@example.com\",\"date_sent\":\"2026-07-13\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1056\",\"customer\":\"Stu Abara\",\"email\":\"stu.abara@example.com\",\"date_sent\":\"2026-08-24\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-09-01\",\"deposit_pct\":0},{\"est_id\":\"E-1057\",\"customer\":\"Hollis Verhoeven\",\"email\":\"hollis.verhoeven@example.com\",\"date_sent\":\"2026-08-12\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-08-20\",\"deposit_pct\":0},{\"est_id\":\"E-1058\",\"customer\":\"Ray Mares\",\"email\":\"ray.mares@example.com\",\"date_sent\":\"2026-08-08\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-08-19\",\"deposit_pct\":0},{\"est_id\":\"E-1059\",\"customer\":\"Petra Belliveau\",\"email\":\"petra.belliveau@example.com\",\"date_sent\":\"2026-05-14\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-05-25\",\"deposit_pct\":50},{\"est_id\":\"E-1060\",\"customer\":\"Odile Strand\",\"email\":\"odile.strand@example.com\",\"date_sent\":\"2026-06-10\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-06-14\",\"deposit_pct\":30},{\"est_id\":\"E-1061\",\"customer\":\"Teo Okafor\",\"email\":\"teo.okafor@example.com\",\"date_sent\":\"2026-06-08\",\"status\":\"DRAFT\",\"accepted_date\":\"\",\"deposit_pct\":30},{\"est_id\":\"E-1062\",\"customer\":\"Fern Lindqvist\",\"email\":\"fern.lindqvist@example.com\",\"date_sent\":\"2026-07-29\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-08-10\",\"deposit_pct\":50},{\"est_id\":\"E-1063\",\"customer\":\"Lou Brandt\",\"email\":\"lou.brandt@example.com\",\"date_sent\":\"2026-04-06\",\"status\":\"ACCEPTED\",\"accepted_date\":\"2026-04-12\",\"deposit_pct\":30},{\"est_id\":\"E-1064\",\"customer\":\"Odile Ostrander\",\"email\":\"odile.ostrander@example.com\",\"date_sent\":\"2026-08-01\",\"status\":\"SENT\",\"accepted_date\":\"\",\"deposit_pct\":0}],\"estimate_lines\":[{\"est_id\":\"E-1001\",\"item\":\"Post set in concrete\",\"qty\":1,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1001\",\"item\":\"Gutter guard, per ft\",\"qty\":24,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1001\",\"item\":\"Gate, single walk-through\",\"qty\":1,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1001\",\"item\":\"Pressure wash prep\",\"qty\":3,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1001\",\"item\":\"Gutter guard, per ft\",\"qty\":300,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1002\",\"item\":\"Deck board replacement, per board\",\"qty\":1,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1002\",\"item\":\"Stain and seal, per sq ft\",\"qty\":60,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1002\",\"item\":\"Gutter guard, per ft\",\"qty\":60,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1002\",\"item\":\"Gutter run, per ft\",\"qty\":150,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1002\",\"item\":\"Railing section\",\"qty\":2,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1003\",\"item\":\"Gate, single walk-through\",\"qty\":1,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1003\",\"item\":\"Demolition of old fence, per ft\",\"qty\":220,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1003\",\"item\":\"Gate, single walk-through\",\"qty\":40,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1003\",\"item\":\"Post set in concrete\",\"qty\":20,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1003\",\"item\":\"Stain and seal, per sq ft\",\"qty\":40,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1004\",\"item\":\"Haul-away and disposal\",\"qty\":3,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1004\",\"item\":\"Composite decking, per sq ft\",\"qty\":110,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1004\",\"item\":\"Post set in concrete\",\"qty\":1,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1004\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":110,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1005\",\"item\":\"Composite decking, per sq ft\",\"qty\":150,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1005\",\"item\":\"Pressure wash prep\",\"qty\":80,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1005\",\"item\":\"Haul-away and disposal\",\"qty\":20,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1005\",\"item\":\"Permit filing\",\"qty\":20,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1006\",\"item\":\"Demolition of old fence, per ft\",\"qty\":110,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1006\",\"item\":\"Railing section\",\"qty\":20,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1006\",\"item\":\"Deck board replacement, per board\",\"qty\":1,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1007\",\"item\":\"Gate, single walk-through\",\"qty\":2,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1007\",\"item\":\"Gutter guard, per ft\",\"qty\":60,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1007\",\"item\":\"Demolition of old fence, per ft\",\"qty\":110,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1007\",\"item\":\"Stain and seal, per sq ft\",\"qty\":150,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1008\",\"item\":\"Stain and seal, per sq ft\",\"qty\":150,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1008\",\"item\":\"Downspout\",\"qty\":6,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1009\",\"item\":\"Permit filing\",\"qty\":12,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1009\",\"item\":\"Gutter run, per ft\",\"qty\":300,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1009\",\"item\":\"Gutter guard, per ft\",\"qty\":60,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1010\",\"item\":\"Railing section\",\"qty\":20,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1010\",\"item\":\"Deck board replacement, per board\",\"qty\":1,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1010\",\"item\":\"Composite decking, per sq ft\",\"qty\":85,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1010\",\"item\":\"Gate, single walk-through\",\"qty\":20,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1011\",\"item\":\"Downspout\",\"qty\":2,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1011\",\"item\":\"Gutter guard, per ft\",\"qty\":85,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1011\",\"item\":\"Post set in concrete\",\"qty\":8,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1011\",\"item\":\"Gutter guard, per ft\",\"qty\":220,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1011\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":110,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1011\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":220,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1012\",\"item\":\"Gate, single walk-through\",\"qty\":8,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1012\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":110,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1012\",\"item\":\"Gutter guard, per ft\",\"qty\":220,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1012\",\"item\":\"Deck board replacement, per board\",\"qty\":6,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1012\",\"item\":\"Pressure wash prep\",\"qty\":80,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1013\",\"item\":\"Post set in concrete\",\"qty\":120,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1013\",\"item\":\"Demolition of old fence, per ft\",\"qty\":60,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1014\",\"item\":\"Haul-away and disposal\",\"qty\":1,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1014\",\"item\":\"Railing section\",\"qty\":40,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1014\",\"item\":\"Gutter run, per ft\",\"qty\":110,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1015\",\"item\":\"Gutter run, per ft\",\"qty\":85,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1015\",\"item\":\"Demolition of old fence, per ft\",\"qty\":150,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1015\",\"item\":\"Composite decking, per sq ft\",\"qty\":40,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1015\",\"item\":\"Pressure wash prep\",\"qty\":1,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1016\",\"item\":\"Downspout\",\"qty\":80,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1016\",\"item\":\"Pressure wash prep\",\"qty\":2,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1016\",\"item\":\"Downspout\",\"qty\":40,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1017\",\"item\":\"Gate, single walk-through\",\"qty\":12,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1017\",\"item\":\"Stain and seal, per sq ft\",\"qty\":60,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1017\",\"item\":\"Post set in concrete\",\"qty\":8,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1018\",\"item\":\"Gate, single walk-through\",\"qty\":1,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1018\",\"item\":\"Deck board replacement, per board\",\"qty\":60,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1018\",\"item\":\"Demolition of old fence, per ft\",\"qty\":110,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1019\",\"item\":\"Deck board replacement, per board\",\"qty\":20,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1019\",\"item\":\"Stain and seal, per sq ft\",\"qty\":24,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1019\",\"item\":\"Gutter run, per ft\",\"qty\":24,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1020\",\"item\":\"Gutter run, per ft\",\"qty\":40,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1020\",\"item\":\"Downspout\",\"qty\":12,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1020\",\"item\":\"Haul-away and disposal\",\"qty\":6,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1020\",\"item\":\"Stain and seal, per sq ft\",\"qty\":85,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1020\",\"item\":\"Post set in concrete\",\"qty\":4,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1021\",\"item\":\"Downspout\",\"qty\":1,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1021\",\"item\":\"Gutter run, per ft\",\"qty\":24,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1021\",\"item\":\"Deck board replacement, per board\",\"qty\":120,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1021\",\"item\":\"Deck board replacement, per board\",\"qty\":60,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1022\",\"item\":\"Composite decking, per sq ft\",\"qty\":85,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1022\",\"item\":\"Stain and seal, per sq ft\",\"qty\":220,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1022\",\"item\":\"Composite decking, per sq ft\",\"qty\":150,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1022\",\"item\":\"Deck board replacement, per board\",\"qty\":20,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1022\",\"item\":\"Pressure wash prep\",\"qty\":1,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1022\",\"item\":\"Pressure wash prep\",\"qty\":4,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1023\",\"item\":\"Railing section\",\"qty\":60,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1023\",\"item\":\"Stain and seal, per sq ft\",\"qty\":60,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1023\",\"item\":\"Demolition of old fence, per ft\",\"qty\":150,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1023\",\"item\":\"Gutter guard, per ft\",\"qty\":150,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1023\",\"item\":\"Post set in concrete\",\"qty\":20,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1023\",\"item\":\"Deck board replacement, per board\",\"qty\":20,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1024\",\"item\":\"Stain and seal, per sq ft\",\"qty\":300,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1024\",\"item\":\"Demolition of old fence, per ft\",\"qty\":60,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1024\",\"item\":\"Permit filing\",\"qty\":60,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1025\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":220,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1025\",\"item\":\"Composite decking, per sq ft\",\"qty\":85,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1025\",\"item\":\"Gutter guard, per ft\",\"qty\":110,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1025\",\"item\":\"Composite decking, per sq ft\",\"qty\":150,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1026\",\"item\":\"Haul-away and disposal\",\"qty\":3,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1026\",\"item\":\"Pressure wash prep\",\"qty\":2,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1026\",\"item\":\"Post set in concrete\",\"qty\":120,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1026\",\"item\":\"Stain and seal, per sq ft\",\"qty\":85,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1026\",\"item\":\"Pressure wash prep\",\"qty\":4,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1026\",\"item\":\"Downspout\",\"qty\":20,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1027\",\"item\":\"Permit filing\",\"qty\":80,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1027\",\"item\":\"Pressure wash prep\",\"qty\":120,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1028\",\"item\":\"Stain and seal, per sq ft\",\"qty\":110,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1028\",\"item\":\"Pressure wash prep\",\"qty\":6,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1028\",\"item\":\"Composite decking, per sq ft\",\"qty\":110,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1028\",\"item\":\"Stain and seal, per sq ft\",\"qty\":60,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1028\",\"item\":\"Gate, single walk-through\",\"qty\":1,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1029\",\"item\":\"Pressure wash prep\",\"qty\":4,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1029\",\"item\":\"Stain and seal, per sq ft\",\"qty\":24,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1029\",\"item\":\"Gutter run, per ft\",\"qty\":220,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1030\",\"item\":\"Deck board replacement, per board\",\"qty\":1,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1030\",\"item\":\"Pressure wash prep\",\"qty\":6,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1030\",\"item\":\"Gutter run, per ft\",\"qty\":220,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1030\",\"item\":\"Haul-away and disposal\",\"qty\":8,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1030\",\"item\":\"Pressure wash prep\",\"qty\":40,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1031\",\"item\":\"Gutter run, per ft\",\"qty\":40,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1031\",\"item\":\"Demolition of old fence, per ft\",\"qty\":24,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1032\",\"item\":\"Permit filing\",\"qty\":3,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1032\",\"item\":\"Deck board replacement, per board\",\"qty\":1,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1032\",\"item\":\"Railing section\",\"qty\":120,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1032\",\"item\":\"Railing section\",\"qty\":120,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1033\",\"item\":\"Permit filing\",\"qty\":20,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1033\",\"item\":\"Post set in concrete\",\"qty\":20,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1033\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":150,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1033\",\"item\":\"Post set in concrete\",\"qty\":120,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1034\",\"item\":\"Post set in concrete\",\"qty\":80,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1034\",\"item\":\"Downspout\",\"qty\":2,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1035\",\"item\":\"Gutter guard, per ft\",\"qty\":85,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1035\",\"item\":\"Gutter guard, per ft\",\"qty\":60,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1036\",\"item\":\"Haul-away and disposal\",\"qty\":120,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1036\",\"item\":\"Haul-away and disposal\",\"qty\":20,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1036\",\"item\":\"Post set in concrete\",\"qty\":40,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1037\",\"item\":\"Pressure wash prep\",\"qty\":20,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1037\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":150,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1038\",\"item\":\"Pressure wash prep\",\"qty\":1,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1038\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":60,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1038\",\"item\":\"Gutter run, per ft\",\"qty\":60,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1038\",\"item\":\"Post set in concrete\",\"qty\":60,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1038\",\"item\":\"Gate, single walk-through\",\"qty\":1,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1039\",\"item\":\"Gutter guard, per ft\",\"qty\":85,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1039\",\"item\":\"Demolition of old fence, per ft\",\"qty\":24,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1039\",\"item\":\"Railing section\",\"qty\":1,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1040\",\"item\":\"Railing section\",\"qty\":6,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1040\",\"item\":\"Demolition of old fence, per ft\",\"qty\":85,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1041\",\"item\":\"Pressure wash prep\",\"qty\":20,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1041\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":300,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1041\",\"item\":\"Gutter guard, per ft\",\"qty\":150,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1041\",\"item\":\"Permit filing\",\"qty\":4,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1041\",\"item\":\"Permit filing\",\"qty\":12,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1041\",\"item\":\"Downspout\",\"qty\":6,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1042\",\"item\":\"Demolition of old fence, per ft\",\"qty\":24,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1042\",\"item\":\"Pressure wash prep\",\"qty\":20,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1042\",\"item\":\"Gutter run, per ft\",\"qty\":110,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1042\",\"item\":\"Gutter guard, per ft\",\"qty\":110,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1042\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":60,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1042\",\"item\":\"Haul-away and disposal\",\"qty\":8,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1043\",\"item\":\"Demolition of old fence, per ft\",\"qty\":85,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1043\",\"item\":\"Composite decking, per sq ft\",\"qty\":85,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1043\",\"item\":\"Pressure wash prep\",\"qty\":1,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1043\",\"item\":\"Pressure wash prep\",\"qty\":6,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1044\",\"item\":\"Post set in concrete\",\"qty\":120,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1044\",\"item\":\"Post set in concrete\",\"qty\":8,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1044\",\"item\":\"Demolition of old fence, per ft\",\"qty\":150,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1044\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":24,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1044\",\"item\":\"Permit filing\",\"qty\":6,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1044\",\"item\":\"Gutter guard, per ft\",\"qty\":24,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1045\",\"item\":\"Post set in concrete\",\"qty\":60,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1045\",\"item\":\"Permit filing\",\"qty\":1,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1045\",\"item\":\"Composite decking, per sq ft\",\"qty\":85,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1045\",\"item\":\"Stain and seal, per sq ft\",\"qty\":300,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1045\",\"item\":\"Deck board replacement, per board\",\"qty\":6,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1045\",\"item\":\"Post set in concrete\",\"qty\":12,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1046\",\"item\":\"Post set in concrete\",\"qty\":4,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1046\",\"item\":\"Deck board replacement, per board\",\"qty\":12,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1046\",\"item\":\"Gutter run, per ft\",\"qty\":60,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1047\",\"item\":\"Gutter guard, per ft\",\"qty\":85,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1047\",\"item\":\"Post set in concrete\",\"qty\":3,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1047\",\"item\":\"Haul-away and disposal\",\"qty\":4,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1047\",\"item\":\"Composite decking, per sq ft\",\"qty\":110,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1047\",\"item\":\"Pressure wash prep\",\"qty\":4,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1047\",\"item\":\"Downspout\",\"qty\":120,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1048\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":60,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1048\",\"item\":\"Post set in concrete\",\"qty\":4,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1048\",\"item\":\"Pressure wash prep\",\"qty\":1,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1049\",\"item\":\"Composite decking, per sq ft\",\"qty\":40,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1049\",\"item\":\"Gate, single walk-through\",\"qty\":20,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1050\",\"item\":\"Permit filing\",\"qty\":1,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1050\",\"item\":\"Post set in concrete\",\"qty\":40,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1050\",\"item\":\"Haul-away and disposal\",\"qty\":2,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1050\",\"item\":\"Permit filing\",\"qty\":4,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1051\",\"item\":\"Gutter guard, per ft\",\"qty\":85,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1051\",\"item\":\"Haul-away and disposal\",\"qty\":80,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1051\",\"item\":\"Stain and seal, per sq ft\",\"qty\":85,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1051\",\"item\":\"Haul-away and disposal\",\"qty\":1,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1051\",\"item\":\"Downspout\",\"qty\":80,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1052\",\"item\":\"Haul-away and disposal\",\"qty\":12,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1052\",\"item\":\"Railing section\",\"qty\":60,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1053\",\"item\":\"Gutter run, per ft\",\"qty\":60,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1053\",\"item\":\"Haul-away and disposal\",\"qty\":1,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1053\",\"item\":\"Gate, single walk-through\",\"qty\":1,\"unit_price\":420.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1054\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":110,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1054\",\"item\":\"Haul-away and disposal\",\"qty\":3,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1054\",\"item\":\"Downspout\",\"qty\":3,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1054\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":300,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1054\",\"item\":\"Pressure wash prep\",\"qty\":1,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1055\",\"item\":\"Demolition of old fence, per ft\",\"qty\":60,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1055\",\"item\":\"Deck board replacement, per board\",\"qty\":1,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1055\",\"item\":\"Post set in concrete\",\"qty\":120,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1055\",\"item\":\"Railing section\",\"qty\":1,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1056\",\"item\":\"Stain and seal, per sq ft\",\"qty\":40,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1056\",\"item\":\"Composite decking, per sq ft\",\"qty\":60,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1056\",\"item\":\"Composite decking, per sq ft\",\"qty\":24,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1056\",\"item\":\"Demolition of old fence, per ft\",\"qty\":40,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1057\",\"item\":\"Stain and seal, per sq ft\",\"qty\":150,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1057\",\"item\":\"Railing section\",\"qty\":1,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1057\",\"item\":\"Permit filing\",\"qty\":1,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1058\",\"item\":\"Gutter guard, per ft\",\"qty\":110,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1058\",\"item\":\"Gutter run, per ft\",\"qty\":24,\"unit_price\":11.25,\"taxable\":\"Y\"},{\"est_id\":\"E-1058\",\"item\":\"Composite decking, per sq ft\",\"qty\":300,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1058\",\"item\":\"Cedar privacy fence, per ft\",\"qty\":85,\"unit_price\":38.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1058\",\"item\":\"Demolition of old fence, per ft\",\"qty\":85,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1058\",\"item\":\"Stain and seal, per sq ft\",\"qty\":110,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1059\",\"item\":\"Composite decking, per sq ft\",\"qty\":40,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1059\",\"item\":\"Railing section\",\"qty\":1,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1059\",\"item\":\"Railing section\",\"qty\":60,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1059\",\"item\":\"Deck board replacement, per board\",\"qty\":1,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1060\",\"item\":\"Permit filing\",\"qty\":4,\"unit_price\":85.0,\"taxable\":\"N\"},{\"est_id\":\"E-1060\",\"item\":\"Post set in concrete\",\"qty\":12,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1060\",\"item\":\"Downspout\",\"qty\":4,\"unit_price\":96.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1060\",\"item\":\"Railing section\",\"qty\":6,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1060\",\"item\":\"Deck board replacement, per board\",\"qty\":3,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1061\",\"item\":\"Composite decking, per sq ft\",\"qty\":85,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1061\",\"item\":\"Stain and seal, per sq ft\",\"qty\":150,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1061\",\"item\":\"Deck board replacement, per board\",\"qty\":60,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1061\",\"item\":\"Haul-away and disposal\",\"qty\":120,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1062\",\"item\":\"Railing section\",\"qty\":6,\"unit_price\":185.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1062\",\"item\":\"Haul-away and disposal\",\"qty\":20,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1062\",\"item\":\"Gutter guard, per ft\",\"qty\":220,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1062\",\"item\":\"Gutter guard, per ft\",\"qty\":110,\"unit_price\":8.75,\"taxable\":\"Y\"},{\"est_id\":\"E-1062\",\"item\":\"Post set in concrete\",\"qty\":6,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1062\",\"item\":\"Post set in concrete\",\"qty\":8,\"unit_price\":65.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1063\",\"item\":\"Stain and seal, per sq ft\",\"qty\":110,\"unit_price\":3.6,\"taxable\":\"Y\"},{\"est_id\":\"E-1063\",\"item\":\"Composite decking, per sq ft\",\"qty\":110,\"unit_price\":21.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1063\",\"item\":\"Haul-away and disposal\",\"qty\":120,\"unit_price\":150.0,\"taxable\":\"N\"},{\"est_id\":\"E-1063\",\"item\":\"Demolition of old fence, per ft\",\"qty\":300,\"unit_price\":9.5,\"taxable\":\"Y\"},{\"est_id\":\"E-1064\",\"item\":\"Deck board replacement, per board\",\"qty\":120,\"unit_price\":24.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1064\",\"item\":\"Pressure wash prep\",\"qty\":12,\"unit_price\":220.0,\"taxable\":\"Y\"},{\"est_id\":\"E-1064\",\"item\":\"Permit filing\",\"qty\":1,\"unit_price\":85.0,\"taxable\":\"N\"}],\"jobs\":[{\"job_id\":\"J-2001\",\"est_id\":\"E-1001\",\"created_date\":\"2026-07-26\"},{\"job_id\":\"J-2002\",\"est_id\":\"E-1004\",\"created_date\":\"2026-07-16\"},{\"job_id\":\"J-2003\",\"est_id\":\"E-1006\",\"created_date\":\"2026-06-27\"},{\"job_id\":\"J-2004\",\"est_id\":\"E-1007\",\"created_date\":\"2026-07-29\"},{\"job_id\":\"J-2005\",\"est_id\":\"E-1009\",\"created_date\":\"2026-05-01\"},{\"job_id\":\"J-2006\",\"est_id\":\"E-1013\",\"created_date\":\"2026-05-12\"},{\"job_id\":\"J-2007\",\"est_id\":\"E-1015\",\"created_date\":\"2026-07-13\"},{\"job_id\":\"J-2008\",\"est_id\":\"E-1016\",\"created_date\":\"2026-06-30\"},{\"job_id\":\"J-2009\",\"est_id\":\"E-1017\",\"created_date\":\"2026-09-21\"},{\"job_id\":\"J-2010\",\"est_id\":\"E-1021\",\"created_date\":\"2026-07-26\"},{\"job_id\":\"J-2011\",\"est_id\":\"E-1022\",\"created_date\":\"2026-10-03\"},{\"job_id\":\"J-2012\",\"est_id\":\"E-1024\",\"created_date\":\"2026-06-27\"},{\"job_id\":\"J-2013\",\"est_id\":\"E-1027\",\"created_date\":\"2026-03-31\"},{\"job_id\":\"J-2014\",\"est_id\":\"E-1032\",\"created_date\":\"2026-05-09\"},{\"job_id\":\"J-2015\",\"est_id\":\"E-1037\",\"created_date\":\"2026-09-15\"},{\"job_id\":\"J-2016\",\"est_id\":\"E-1039\",\"created_date\":\"2026-07-23\"},{\"job_id\":\"J-2017\",\"est_id\":\"E-1041\",\"created_date\":\"2026-04-11\"},{\"job_id\":\"J-2018\",\"est_id\":\"E-1042\",\"created_date\":\"2026-07-14\"},{\"job_id\":\"J-2019\",\"est_id\":\"E-1043\",\"created_date\":\"2026-04-21\"},{\"job_id\":\"J-2020\",\"est_id\":\"E-1045\",\"created_date\":\"2026-04-20\"},{\"job_id\":\"J-2021\",\"est_id\":\"E-1046\",\"created_date\":\"2026-04-12\"},{\"job_id\":\"J-2022\",\"est_id\":\"E-1047\",\"created_date\":\"2026-06-01\"},{\"job_id\":\"J-2023\",\"est_id\":\"E-1048\",\"created_date\":\"2026-09-03\"},{\"job_id\":\"J-2024\",\"est_id\":\"E-1051\",\"created_date\":\"2026-09-12\"},{\"job_id\":\"J-2025\",\"est_id\":\"E-1054\",\"created_date\":\"2026-09-08\"},{\"job_id\":\"J-2026\",\"est_id\":\"E-1056\",\"created_date\":\"2026-09-02\"},{\"job_id\":\"J-2027\",\"est_id\":\"E-1057\",\"created_date\":\"2026-08-20\"},{\"job_id\":\"J-2028\",\"est_id\":\"E-1058\",\"created_date\":\"2026-08-20\"},{\"job_id\":\"J-2029\",\"est_id\":\"E-1059\",\"created_date\":\"2026-05-27\"},{\"job_id\":\"J-2030\",\"est_id\":\"E-1060\",\"created_date\":\"2026-06-16\"},{\"job_id\":\"J-2031\",\"est_id\":\"E-1062\",\"created_date\":\"2026-08-14\"},{\"job_id\":\"J-2032\",\"est_id\":\"E-1063\",\"created_date\":\"2026-04-13\"}],\"job_events\":[{\"job_id\":\"J-2001\",\"date\":\"2026-07-27\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2001\",\"date\":\"2026-08-02\",\"event\":\"STARTED\"},{\"job_id\":\"J-2001\",\"date\":\"2026-08-04\",\"event\":\"NOTE\"},{\"job_id\":\"J-2001\",\"date\":\"2026-08-11\",\"event\":\"DONE\"},{\"job_id\":\"J-2001\",\"date\":\"2026-08-13\",\"event\":\"NOTE\"},{\"job_id\":\"J-2002\",\"date\":\"2026-07-19\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2003\",\"date\":\"2026-06-27\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2003\",\"date\":\"2026-07-05\",\"event\":\"STARTED\"},{\"job_id\":\"J-2003\",\"date\":\"2026-07-10\",\"event\":\"DONE\"},{\"job_id\":\"J-2004\",\"date\":\"2026-07-31\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2004\",\"date\":\"2026-08-09\",\"event\":\"STARTED\"},{\"job_id\":\"J-2004\",\"date\":\"2026-08-12\",\"event\":\"NOTE\"},{\"job_id\":\"J-2004\",\"date\":\"2026-08-13\",\"event\":\"DONE\"},{\"job_id\":\"J-2004\",\"date\":\"2026-08-17\",\"event\":\"NOTE\"},{\"job_id\":\"J-2005\",\"date\":\"2026-05-01\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2005\",\"date\":\"2026-05-03\",\"event\":\"STARTED\"},{\"job_id\":\"J-2005\",\"date\":\"2026-05-06\",\"event\":\"NOTE\"},{\"job_id\":\"J-2005\",\"date\":\"2026-05-20\",\"event\":\"DONE\"},{\"job_id\":\"J-2005\",\"date\":\"2026-05-21\",\"event\":\"NOTE\"},{\"job_id\":\"J-2006\",\"date\":\"2026-05-16\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2007\",\"date\":\"2026-07-16\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2007\",\"date\":\"2026-07-25\",\"event\":\"STARTED\"},{\"job_id\":\"J-2007\",\"date\":\"2026-08-02\",\"event\":\"DONE\"},{\"job_id\":\"J-2008\",\"date\":\"2026-07-03\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2008\",\"date\":\"2026-07-10\",\"event\":\"STARTED\"},{\"job_id\":\"J-2008\",\"date\":\"2026-07-12\",\"event\":\"NOTE\"},{\"job_id\":\"J-2008\",\"date\":\"2026-07-15\",\"event\":\"DONE\"},{\"job_id\":\"J-2009\",\"date\":\"2026-09-24\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2010\",\"date\":\"2026-07-30\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2011\",\"date\":\"2026-10-03\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2012\",\"date\":\"2026-06-27\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2012\",\"date\":\"2026-07-02\",\"event\":\"STARTED\"},{\"job_id\":\"J-2012\",\"date\":\"2026-07-08\",\"event\":\"DONE\"},{\"job_id\":\"J-2013\",\"date\":\"2026-04-01\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2013\",\"date\":\"2026-04-04\",\"event\":\"STARTED\"},{\"job_id\":\"J-2013\",\"date\":\"2026-04-06\",\"event\":\"NOTE\"},{\"job_id\":\"J-2013\",\"date\":\"2026-04-07\",\"event\":\"DONE\"},{\"job_id\":\"J-2013\",\"date\":\"2026-04-08\",\"event\":\"NOTE\"},{\"job_id\":\"J-2014\",\"date\":\"2026-05-10\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2014\",\"date\":\"2026-05-16\",\"event\":\"STARTED\"},{\"job_id\":\"J-2014\",\"date\":\"2026-05-23\",\"event\":\"DONE\"},{\"job_id\":\"J-2014\",\"date\":\"2026-05-27\",\"event\":\"NOTE\"},{\"job_id\":\"J-2015\",\"date\":\"2026-09-15\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2015\",\"date\":\"2026-09-17\",\"event\":\"STARTED\"},{\"job_id\":\"J-2015\",\"date\":\"2026-09-24\",\"event\":\"DONE\"},{\"job_id\":\"J-2016\",\"date\":\"2026-07-23\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2016\",\"date\":\"2026-07-29\",\"event\":\"STARTED\"},{\"job_id\":\"J-2016\",\"date\":\"2026-07-30\",\"event\":\"NOTE\"},{\"job_id\":\"J-2016\",\"date\":\"2026-08-07\",\"event\":\"DONE\"},{\"job_id\":\"J-2017\",\"date\":\"2026-04-11\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2017\",\"date\":\"2026-04-17\",\"event\":\"STARTED\"},{\"job_id\":\"J-2017\",\"date\":\"2026-04-18\",\"event\":\"DONE\"},{\"job_id\":\"J-2018\",\"date\":\"2026-07-15\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2018\",\"date\":\"2026-07-17\",\"event\":\"STARTED\"},{\"job_id\":\"J-2018\",\"date\":\"2026-07-26\",\"event\":\"DONE\"},{\"job_id\":\"J-2018\",\"date\":\"2026-07-28\",\"event\":\"NOTE\"},{\"job_id\":\"J-2019\",\"date\":\"2026-04-21\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2019\",\"date\":\"2026-04-25\",\"event\":\"STARTED\"},{\"job_id\":\"J-2019\",\"date\":\"2026-05-07\",\"event\":\"DONE\"},{\"job_id\":\"J-2020\",\"date\":\"2026-04-22\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2020\",\"date\":\"2026-05-01\",\"event\":\"STARTED\"},{\"job_id\":\"J-2020\",\"date\":\"2026-05-05\",\"event\":\"DONE\"},{\"job_id\":\"J-2020\",\"date\":\"2026-05-06\",\"event\":\"NOTE\"},{\"job_id\":\"J-2021\",\"date\":\"2026-04-15\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2021\",\"date\":\"2026-04-22\",\"event\":\"STARTED\"},{\"job_id\":\"J-2021\",\"date\":\"2026-04-27\",\"event\":\"DONE\"},{\"job_id\":\"J-2022\",\"date\":\"2026-06-02\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2022\",\"date\":\"2026-06-03\",\"event\":\"STARTED\"},{\"job_id\":\"J-2023\",\"date\":\"2026-09-03\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2023\",\"date\":\"2026-09-12\",\"event\":\"STARTED\"},{\"job_id\":\"J-2023\",\"date\":\"2026-09-13\",\"event\":\"NOTE\"},{\"job_id\":\"J-2023\",\"date\":\"2026-09-23\",\"event\":\"DONE\"},{\"job_id\":\"J-2023\",\"date\":\"2026-09-28\",\"event\":\"NOTE\"},{\"job_id\":\"J-2024\",\"date\":\"2026-09-13\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2024\",\"date\":\"2026-09-21\",\"event\":\"STARTED\"},{\"job_id\":\"J-2024\",\"date\":\"2026-10-02\",\"event\":\"DONE\"},{\"job_id\":\"J-2024\",\"date\":\"2026-10-03\",\"event\":\"NOTE\"},{\"job_id\":\"J-2025\",\"date\":\"2026-09-12\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2025\",\"date\":\"2026-09-21\",\"event\":\"STARTED\"},{\"job_id\":\"J-2025\",\"date\":\"2026-09-22\",\"event\":\"NOTE\"},{\"job_id\":\"J-2025\",\"date\":\"2026-10-02\",\"event\":\"DONE\"},{\"job_id\":\"J-2026\",\"date\":\"2026-09-02\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2026\",\"date\":\"2026-09-11\",\"event\":\"STARTED\"},{\"job_id\":\"J-2026\",\"date\":\"2026-09-14\",\"event\":\"NOTE\"},{\"job_id\":\"J-2026\",\"date\":\"2026-09-16\",\"event\":\"DONE\"},{\"job_id\":\"J-2027\",\"date\":\"2026-08-24\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2028\",\"date\":\"2026-08-23\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2028\",\"date\":\"2026-08-24\",\"event\":\"STARTED\"},{\"job_id\":\"J-2028\",\"date\":\"2026-08-27\",\"event\":\"DONE\"},{\"job_id\":\"J-2029\",\"date\":\"2026-05-28\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2029\",\"date\":\"2026-05-30\",\"event\":\"STARTED\"},{\"job_id\":\"J-2029\",\"date\":\"2026-06-01\",\"event\":\"NOTE\"},{\"job_id\":\"J-2029\",\"date\":\"2026-06-10\",\"event\":\"DONE\"},{\"job_id\":\"J-2029\",\"date\":\"2026-06-15\",\"event\":\"NOTE\"},{\"job_id\":\"J-2030\",\"date\":\"2026-06-16\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2030\",\"date\":\"2026-06-17\",\"event\":\"STARTED\"},{\"job_id\":\"J-2030\",\"date\":\"2026-06-19\",\"event\":\"DONE\"},{\"job_id\":\"J-2030\",\"date\":\"2026-06-23\",\"event\":\"NOTE\"},{\"job_id\":\"J-2031\",\"date\":\"2026-08-16\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2031\",\"date\":\"2026-08-19\",\"event\":\"STARTED\"},{\"job_id\":\"J-2031\",\"date\":\"2026-08-22\",\"event\":\"DONE\"},{\"job_id\":\"J-2032\",\"date\":\"2026-04-17\",\"event\":\"SCHEDULED\"},{\"job_id\":\"J-2032\",\"date\":\"2026-04-24\",\"event\":\"STARTED\"},{\"job_id\":\"J-2002\",\"date\":\"2026-09-27\",\"event\":\"STARTED\"},{\"job_id\":\"J-2006\",\"date\":\"2026-09-27\",\"event\":\"STARTED\"}],\"change_orders\":[{\"co_id\":\"CO-301\",\"job_id\":\"J-2001\",\"date\":\"2026-08-13\",\"description\":\"Upgrade to black hardware\",\"amount\":240.0,\"approved\":\"Y\"},{\"co_id\":\"CO-302\",\"job_id\":\"J-2005\",\"date\":\"2026-05-21\",\"description\":\"Replace hidden fascia board\",\"amount\":420.0,\"approved\":\"N\"},{\"co_id\":\"CO-303\",\"job_id\":\"J-2011\",\"date\":\"2026-10-03\",\"description\":\"Two extra posts at the slope\",\"amount\":760.0,\"approved\":\"Y\"},{\"co_id\":\"CO-304\",\"job_id\":\"J-2014\",\"date\":\"2026-05-27\",\"description\":\"Rot discovered in rim joist\",\"amount\":270.0,\"approved\":\"Y\"},{\"co_id\":\"CO-305\",\"job_id\":\"J-2016\",\"date\":\"2026-08-07\",\"description\":\"Two extra posts at the slope\",\"amount\":560.0,\"approved\":\"Y\"},{\"co_id\":\"CO-306\",\"job_id\":\"J-2017\",\"date\":\"2026-04-18\",\"description\":\"Two extra posts at the slope\",\"amount\":760.0,\"approved\":\"Y\"},{\"co_id\":\"CO-307\",\"job_id\":\"J-2023\",\"date\":\"2026-09-28\",\"description\":\"Upgrade to black hardware\",\"amount\":240.0,\"approved\":\"N\"},{\"co_id\":\"CO-308\",\"job_id\":\"J-2026\",\"date\":\"2026-09-16\",\"description\":\"Buried irrigation line reroute\",\"amount\":760.0,\"approved\":\"Y\"},{\"co_id\":\"CO-309\",\"job_id\":\"J-2030\",\"date\":\"2026-06-23\",\"description\":\"Two extra posts at the slope\",\"amount\":570.0,\"approved\":\"Y\"},{\"co_id\":\"CO-399\",\"job_id\":\"J-2024\",\"date\":\"2026-10-02\",\"description\":\"Buried irrigation line reroute\",\"amount\":480.0,\"approved\":\"\"}],\"invoices\":[{\"inv_id\":\"INV-5001\",\"job_id\":\"J-2003\",\"date_sent\":\"2026-07-12\"},{\"inv_id\":\"INV-5002\",\"job_id\":\"J-2004\",\"date_sent\":\"2026-08-19\"},{\"inv_id\":\"INV-5003\",\"job_id\":\"J-2008\",\"date_sent\":\"2026-07-20\"},{\"inv_id\":\"INV-5004\",\"job_id\":\"J-2012\",\"date_sent\":\"2026-07-10\"},{\"inv_id\":\"INV-5005\",\"job_id\":\"J-2013\",\"date_sent\":\"2026-04-14\"},{\"inv_id\":\"INV-5006\",\"job_id\":\"J-2014\",\"date_sent\":\"2026-05-30\"},{\"inv_id\":\"INV-5007\",\"job_id\":\"J-2015\",\"date_sent\":\"2026-09-24\"},{\"inv_id\":\"INV-5008\",\"job_id\":\"J-2016\",\"date_sent\":\"2026-09-13\"},{\"inv_id\":\"INV-5009\",\"job_id\":\"J-2017\",\"date_sent\":\"2026-04-23\"},{\"inv_id\":\"INV-5010\",\"job_id\":\"J-2018\",\"date_sent\":\"2026-07-28\"},{\"inv_id\":\"INV-5011\",\"job_id\":\"J-2019\",\"date_sent\":\"2026-05-12\"},{\"inv_id\":\"INV-5012\",\"job_id\":\"J-2020\",\"date_sent\":\"2026-05-08\"},{\"inv_id\":\"INV-5013\",\"job_id\":\"J-2021\",\"date_sent\":\"2026-04-30\"},{\"inv_id\":\"INV-5016\",\"job_id\":\"J-2026\",\"date_sent\":\"2026-09-16\"},{\"inv_id\":\"INV-5017\",\"job_id\":\"J-2028\",\"date_sent\":\"2026-08-29\"},{\"inv_id\":\"INV-5018\",\"job_id\":\"J-2029\",\"date_sent\":\"2026-06-18\"},{\"inv_id\":\"INV-5019\",\"job_id\":\"J-2030\",\"date_sent\":\"2026-06-24\"}],\"payments\":[{\"pay_id\":\"P-7001\",\"inv_id\":\"INV-5001\",\"date\":\"2026-07-26\",\"amount\":3585.34},{\"pay_id\":\"P-7002\",\"inv_id\":\"INV-5002\",\"date\":\"2026-09-14\",\"amount\":3168.3},{\"pay_id\":\"P-7003\",\"inv_id\":\"INV-5003\",\"date\":\"2026-08-14\",\"amount\":9633.78},{\"pay_id\":\"P-7004\",\"inv_id\":\"INV-5004\",\"date\":\"2026-08-01\",\"amount\":3436.05},{\"pay_id\":\"P-7005\",\"inv_id\":\"INV-5005\",\"date\":\"2026-04-21\",\"amount\":35153.6},{\"pay_id\":\"P-7006\",\"inv_id\":\"INV-5006\",\"date\":\"2026-06-14\",\"amount\":24273.17},{\"pay_id\":\"P-7007\",\"inv_id\":\"INV-5007\",\"date\":\"2026-10-03\",\"amount\":5423.7},{\"pay_id\":\"P-7008\",\"inv_id\":\"INV-5009\",\"date\":\"2026-05-09\",\"amount\":15066.45},{\"pay_id\":\"P-7009\",\"inv_id\":\"INV-5010\",\"date\":\"2026-08-02\",\"amount\":10981.99},{\"pay_id\":\"P-7010\",\"inv_id\":\"INV-5013\",\"date\":\"2026-05-27\",\"amount\":525.4},{\"pay_id\":\"P-7011\",\"inv_id\":\"INV-5016\",\"date\":\"2026-10-03\",\"amount\":3318.66},{\"pay_id\":\"P-7012\",\"inv_id\":\"INV-5017\",\"date\":\"2026-09-02\",\"amount\":13012.58},{\"pay_id\":\"P-7013\",\"inv_id\":\"INV-5018\",\"date\":\"2026-06-23\",\"amount\":6534.75},{\"pay_id\":\"P-7014\",\"inv_id\":\"INV-5019\",\"date\":\"2026-07-04\",\"amount\":2613.9}]}";
+
+if (typeof module !== "undefined") module.exports = {
+  computePipeline: computePipeline, r2: r2, days: days,
+  rebuildBoard: rebuildBoard, convertAccepted: convertAccepted,
+  createInvoices: createInvoices, setupSampleData: setupSampleData, onOpen: onOpen
+};
+</script>
+<script type="text/plain" data-sample="estimates">est_id,customer,email,date_sent,status,accepted_date,deposit_pct
+E-1001,Stu Verhoeven,stu.verhoeven@example.com,2026-07-15,ACCEPTED,2026-07-25,50
+E-1002,Nadia Farwell,nadia.farwell@example.com,2026-03-30,SENT,,30
+E-1003,Dale Ames,dale.ames@example.com,2026-09-15,SENT,,0
+E-1004,Oscar Kowalczyk,oscar.kowalczyk@example.com,2026-07-13,ACCEPTED,2026-07-14,25
+E-1005,Rhoda Mares,rhoda.mares@example.com,2026-07-26,DRAFT,,0
+E-1006,Stu Verhoeven,stu.verhoeven@example.com,2026-06-12,ACCEPTED,2026-06-22,30
+E-1007,Anneke Yoon,anneke.yoon@example.com,2026-07-21,ACCEPTED,2026-07-26,0
+E-1008,Nadia Whitfield,nadia.whitfield@example.com,2026-05-31,SENT,,50
+E-1009,Anneke Yoon,anneke.yoon@example.com,2026-04-16,ACCEPTED,2026-04-27,30
+E-1010,Mack Whitfield,mack.whitfield@example.com,2026-07-21,DECLINED,,30
+E-1011,Petra Whitfield,petra.whitfield@example.com,2026-04-16,DRAFT,,50
+E-1012,Rhoda Whitfield,rhoda.whitfield@example.com,2026-09-22,SENT,,50
+E-1013,Priya Farwell,priya.farwell@example.com,2026-05-03,ACCEPTED,2026-05-09,25
+E-1014,Priya Ames,priya.ames@example.com,2026-03-29,DRAFT,,30
+E-1015,Priya Abara,priya.abara@example.com,2026-07-07,ACCEPTED,2026-07-11,0
+E-1016,Gideon Kowalczyk,gideon.kowalczyk@example.com,2026-06-23,ACCEPTED,2026-06-25,25
+E-1017,Odile Calloway,odile.calloway@example.com,2026-09-06,ACCEPTED,2026-09-17,25
+E-1018,Garrett Whitfield,garrett.whitfield@example.com,2026-04-10,ACCEPTED,2026-04-21,25
+E-1019,Carlene Strand,carlene.strand@example.com,2026-08-29,DRAFT,,30
+E-1020,Marcy Reyes-Soto,marcy.reyes-soto@example.com,2026-08-12,DECLINED,,50
+E-1021,Boyd Druitt,boyd.druitt@example.com,2026-07-17,ACCEPTED,2026-07-25,30
+E-1022,Oscar Druitt,oscar.druitt@example.com,2026-09-28,ACCEPTED,2026-10-02,0
+E-1023,Carlene Seversen,carlene.seversen@example.com,2026-06-28,SENT,,25
+E-1024,Carlene Whitfield,carlene.whitfield@example.com,2026-06-15,ACCEPTED,2026-06-27,50
+E-1025,Lou Ames,lou.ames@example.com,2026-08-24,DRAFT,,50
+E-1026,Walt Belliveau,walt.belliveau@example.com,2026-06-08,DECLINED,,30
+E-1027,Rhoda Strand,rhoda.strand@example.com,2026-03-25,ACCEPTED,2026-03-28,0
+E-1028,Lou Druitt,lou.druitt@example.com,2026-07-13,SENT,,30
+E-1029,Walt Mares,walt.mares@example.com,2026-08-09,DRAFT,,25
+E-1030,Esteban Lindqvist,esteban.lindqvist@example.com,2026-08-11,DRAFT,,0
+E-1031,Sabrina Whitfield,sabrina.whitfield@example.com,2026-07-11,SENT,,30
+E-1032,Boyd Camm,boyd.camm@example.com,2026-05-01,ACCEPTED,2026-05-09,50
+E-1033,Lou Pike,lou.pike@example.com,2026-08-21,SENT,,30
+E-1034,Marcy Brandt,marcy.brandt@example.com,2026-05-02,SENT,,0
+E-1035,Mabel Calloway,mabel.calloway@example.com,2026-09-25,SENT,,30
+E-1036,Fern Ames,fern.ames@example.com,2026-05-09,DECLINED,,30
+E-1037,Hollis Lindqvist,hollis.lindqvist@example.com,2026-09-10,ACCEPTED,2026-09-14,50
+E-1038,Mack Camm,mack.camm@example.com,2026-06-10,SENT,,30
+E-1039,Junie Reyes-Soto,junie.reyes-soto@example.com,2026-07-18,ACCEPTED,2026-07-22,25
+E-1040,Mack Reyes-Soto,mack.reyes-soto@example.com,2026-08-14,DRAFT,,0
+E-1041,Junie Brandt,junie.brandt@example.com,2026-03-31,ACCEPTED,2026-04-08,30
+E-1042,Stu Salandra,stu.salandra@example.com,2026-07-05,ACCEPTED,2026-07-09,0
+E-1043,Mabel Pettigrew,mabel.pettigrew@example.com,2026-04-04,ACCEPTED,2026-04-16,50
+E-1044,Priya Dinh,priya.dinh@example.com,2026-07-24,DRAFT,,30
+E-1045,Clive Dinh,clive.dinh@example.com,2026-04-12,ACCEPTED,2026-04-16,0
+E-1046,Imogen Pettigrew,imogen.pettigrew@example.com,2026-04-08,ACCEPTED,2026-04-11,0
+E-1047,Dale Reyes-Soto,dale.reyes-soto@example.com,2026-05-18,ACCEPTED,2026-05-30,0
+E-1048,Burt Pike,burt.pike@example.com,2026-08-22,ACCEPTED,2026-09-01,25
+E-1049,Petra Brandt,petra.brandt@example.com,2026-05-04,SENT,,0
+E-1050,Rhoda Okafor,rhoda.okafor@example.com,2026-03-17,DRAFT,,0
+E-1051,Junie Belliveau,junie.belliveau@example.com,2026-09-05,ACCEPTED,2026-09-12,30
+E-1052,Mabel Belliveau,mabel.belliveau@example.com,2026-08-29,DRAFT,,25
+E-1053,Mack Dinh,mack.dinh@example.com,2026-03-27,SENT,,30
+E-1054,Carlene Abara,carlene.abara@example.com,2026-08-30,ACCEPTED,2026-09-03,0
+E-1055,Walt Pike,walt.pike@example.com,2026-07-13,SENT,,30
+E-1056,Stu Abara,stu.abara@example.com,2026-08-24,ACCEPTED,2026-09-01,0
+E-1057,Hollis Verhoeven,hollis.verhoeven@example.com,2026-08-12,ACCEPTED,2026-08-20,0
+E-1058,Ray Mares,ray.mares@example.com,2026-08-08,ACCEPTED,2026-08-19,0
+E-1059,Petra Belliveau,petra.belliveau@example.com,2026-05-14,ACCEPTED,2026-05-25,50
+E-1060,Odile Strand,odile.strand@example.com,2026-06-10,ACCEPTED,2026-06-14,30
+E-1061,Teo Okafor,teo.okafor@example.com,2026-06-08,DRAFT,,30
+E-1062,Fern Lindqvist,fern.lindqvist@example.com,2026-07-29,ACCEPTED,2026-08-10,50
+E-1063,Lou Brandt,lou.brandt@example.com,2026-04-06,ACCEPTED,2026-04-12,30
+E-1064,Odile Ostrander,odile.ostrander@example.com,2026-08-01,SENT,,0
+</script>
+<script type="text/plain" data-sample="estimate_lines">est_id,item,qty,unit_price,taxable
+E-1001,Post set in concrete,1,65.0,Y
+E-1001,"Gutter guard, per ft",24,8.75,Y
+E-1001,"Gate, single walk-through",1,420.0,Y
+E-1001,Pressure wash prep,3,220.0,Y
+E-1001,"Gutter guard, per ft",300,8.75,Y
+E-1002,"Deck board replacement, per board",1,24.0,Y
+E-1002,"Stain and seal, per sq ft",60,3.6,Y
+E-1002,"Gutter guard, per ft",60,8.75,Y
+E-1002,"Gutter run, per ft",150,11.25,Y
+E-1002,Railing section,2,185.0,Y
+E-1003,"Gate, single walk-through",1,420.0,Y
+E-1003,"Demolition of old fence, per ft",220,9.5,Y
+E-1003,"Gate, single walk-through",40,420.0,Y
+E-1003,Post set in concrete,20,65.0,Y
+E-1003,"Stain and seal, per sq ft",40,3.6,Y
+E-1004,Haul-away and disposal,3,150.0,N
+E-1004,"Composite decking, per sq ft",110,21.5,Y
+E-1004,Post set in concrete,1,65.0,Y
+E-1004,"Cedar privacy fence, per ft",110,38.0,Y
+E-1005,"Composite decking, per sq ft",150,21.5,Y
+E-1005,Pressure wash prep,80,220.0,Y
+E-1005,Haul-away and disposal,20,150.0,N
+E-1005,Permit filing,20,85.0,N
+E-1006,"Demolition of old fence, per ft",110,9.5,Y
+E-1006,Railing section,20,185.0,Y
+E-1006,"Deck board replacement, per board",1,24.0,Y
+E-1007,"Gate, single walk-through",2,420.0,Y
+E-1007,"Gutter guard, per ft",60,8.75,Y
+E-1007,"Demolition of old fence, per ft",110,9.5,Y
+E-1007,"Stain and seal, per sq ft",150,3.6,Y
+E-1008,"Stain and seal, per sq ft",150,3.6,Y
+E-1008,Downspout,6,96.0,Y
+E-1009,Permit filing,12,85.0,N
+E-1009,"Gutter run, per ft",300,11.25,Y
+E-1009,"Gutter guard, per ft",60,8.75,Y
+E-1010,Railing section,20,185.0,Y
+E-1010,"Deck board replacement, per board",1,24.0,Y
+E-1010,"Composite decking, per sq ft",85,21.5,Y
+E-1010,"Gate, single walk-through",20,420.0,Y
+E-1011,Downspout,2,96.0,Y
+E-1011,"Gutter guard, per ft",85,8.75,Y
+E-1011,Post set in concrete,8,65.0,Y
+E-1011,"Gutter guard, per ft",220,8.75,Y
+E-1011,"Cedar privacy fence, per ft",110,38.0,Y
+E-1011,"Cedar privacy fence, per ft",220,38.0,Y
+E-1012,"Gate, single walk-through",8,420.0,Y
+E-1012,"Cedar privacy fence, per ft",110,38.0,Y
+E-1012,"Gutter guard, per ft",220,8.75,Y
+E-1012,"Deck board replacement, per board",6,24.0,Y
+E-1012,Pressure wash prep,80,220.0,Y
+E-1013,Post set in concrete,120,65.0,Y
+E-1013,"Demolition of old fence, per ft",60,9.5,Y
+E-1014,Haul-away and disposal,1,150.0,N
+E-1014,Railing section,40,185.0,Y
+E-1014,"Gutter run, per ft",110,11.25,Y
+E-1015,"Gutter run, per ft",85,11.25,Y
+E-1015,"Demolition of old fence, per ft",150,9.5,Y
+E-1015,"Composite decking, per sq ft",40,21.5,Y
+E-1015,Pressure wash prep,1,220.0,Y
+E-1016,Downspout,80,96.0,Y
+E-1016,Pressure wash prep,2,220.0,Y
+E-1016,Downspout,40,96.0,Y
+E-1017,"Gate, single walk-through",12,420.0,Y
+E-1017,"Stain and seal, per sq ft",60,3.6,Y
+E-1017,Post set in concrete,8,65.0,Y
+E-1018,"Gate, single walk-through",1,420.0,Y
+E-1018,"Deck board replacement, per board",60,24.0,Y
+E-1018,"Demolition of old fence, per ft",110,9.5,Y
+E-1019,"Deck board replacement, per board",20,24.0,Y
+E-1019,"Stain and seal, per sq ft",24,3.6,Y
+E-1019,"Gutter run, per ft",24,11.25,Y
+E-1020,"Gutter run, per ft",40,11.25,Y
+E-1020,Downspout,12,96.0,Y
+E-1020,Haul-away and disposal,6,150.0,N
+E-1020,"Stain and seal, per sq ft",85,3.6,Y
+E-1020,Post set in concrete,4,65.0,Y
+E-1021,Downspout,1,96.0,Y
+E-1021,"Gutter run, per ft",24,11.25,Y
+E-1021,"Deck board replacement, per board",120,24.0,Y
+E-1021,"Deck board replacement, per board",60,24.0,Y
+E-1022,"Composite decking, per sq ft",85,21.5,Y
+E-1022,"Stain and seal, per sq ft",220,3.6,Y
+E-1022,"Composite decking, per sq ft",150,21.5,Y
+E-1022,"Deck board replacement, per board",20,24.0,Y
+E-1022,Pressure wash prep,1,220.0,Y
+E-1022,Pressure wash prep,4,220.0,Y
+E-1023,Railing section,60,185.0,Y
+E-1023,"Stain and seal, per sq ft",60,3.6,Y
+E-1023,"Demolition of old fence, per ft",150,9.5,Y
+E-1023,"Gutter guard, per ft",150,8.75,Y
+E-1023,Post set in concrete,20,65.0,Y
+E-1023,"Deck board replacement, per board",20,24.0,Y
+E-1024,"Stain and seal, per sq ft",300,3.6,Y
+E-1024,"Demolition of old fence, per ft",60,9.5,Y
+E-1024,Permit filing,60,85.0,N
+E-1025,"Cedar privacy fence, per ft",220,38.0,Y
+E-1025,"Composite decking, per sq ft",85,21.5,Y
+E-1025,"Gutter guard, per ft",110,8.75,Y
+E-1025,"Composite decking, per sq ft",150,21.5,Y
+E-1026,Haul-away and disposal,3,150.0,N
+E-1026,Pressure wash prep,2,220.0,Y
+E-1026,Post set in concrete,120,65.0,Y
+E-1026,"Stain and seal, per sq ft",85,3.6,Y
+E-1026,Pressure wash prep,4,220.0,Y
+E-1026,Downspout,20,96.0,Y
+E-1027,Permit filing,80,85.0,N
+E-1027,Pressure wash prep,120,220.0,Y
+E-1028,"Stain and seal, per sq ft",110,3.6,Y
+E-1028,Pressure wash prep,6,220.0,Y
+E-1028,"Composite decking, per sq ft",110,21.5,Y
+E-1028,"Stain and seal, per sq ft",60,3.6,Y
+E-1028,"Gate, single walk-through",1,420.0,Y
+E-1029,Pressure wash prep,4,220.0,Y
+E-1029,"Stain and seal, per sq ft",24,3.6,Y
+E-1029,"Gutter run, per ft",220,11.25,Y
+E-1030,"Deck board replacement, per board",1,24.0,Y
+E-1030,Pressure wash prep,6,220.0,Y
+E-1030,"Gutter run, per ft",220,11.25,Y
+E-1030,Haul-away and disposal,8,150.0,N
+E-1030,Pressure wash prep,40,220.0,Y
+E-1031,"Gutter run, per ft",40,11.25,Y
+E-1031,"Demolition of old fence, per ft",24,9.5,Y
+E-1032,Permit filing,3,85.0,N
+E-1032,"Deck board replacement, per board",1,24.0,Y
+E-1032,Railing section,120,185.0,Y
+E-1032,Railing section,120,185.0,Y
+E-1033,Permit filing,20,85.0,N
+E-1033,Post set in concrete,20,65.0,Y
+E-1033,"Cedar privacy fence, per ft",150,38.0,Y
+E-1033,Post set in concrete,120,65.0,Y
+E-1034,Post set in concrete,80,65.0,Y
+E-1034,Downspout,2,96.0,Y
+E-1035,"Gutter guard, per ft",85,8.75,Y
+E-1035,"Gutter guard, per ft",60,8.75,Y
+E-1036,Haul-away and disposal,120,150.0,N
+E-1036,Haul-away and disposal,20,150.0,N
+E-1036,Post set in concrete,40,65.0,Y
+E-1037,Pressure wash prep,20,220.0,Y
+E-1037,"Cedar privacy fence, per ft",150,38.0,Y
+E-1038,Pressure wash prep,1,220.0,Y
+E-1038,"Cedar privacy fence, per ft",60,38.0,Y
+E-1038,"Gutter run, per ft",60,11.25,Y
+E-1038,Post set in concrete,60,65.0,Y
+E-1038,"Gate, single walk-through",1,420.0,Y
+E-1039,"Gutter guard, per ft",85,8.75,Y
+E-1039,"Demolition of old fence, per ft",24,9.5,Y
+E-1039,Railing section,1,185.0,Y
+E-1040,Railing section,6,185.0,Y
+E-1040,"Demolition of old fence, per ft",85,9.5,Y
+E-1041,Pressure wash prep,20,220.0,Y
+E-1041,"Cedar privacy fence, per ft",300,38.0,Y
+E-1041,"Gutter guard, per ft",150,8.75,Y
+E-1041,Permit filing,4,85.0,N
+E-1041,Permit filing,12,85.0,N
+E-1041,Downspout,6,96.0,Y
+E-1042,"Demolition of old fence, per ft",24,9.5,Y
+E-1042,Pressure wash prep,20,220.0,Y
+E-1042,"Gutter run, per ft",110,11.25,Y
+E-1042,"Gutter guard, per ft",110,8.75,Y
+E-1042,"Cedar privacy fence, per ft",60,38.0,Y
+E-1042,Haul-away and disposal,8,150.0,N
+E-1043,"Demolition of old fence, per ft",85,9.5,Y
+E-1043,"Composite decking, per sq ft",85,21.5,Y
+E-1043,Pressure wash prep,1,220.0,Y
+E-1043,Pressure wash prep,6,220.0,Y
+E-1044,Post set in concrete,120,65.0,Y
+E-1044,Post set in concrete,8,65.0,Y
+E-1044,"Demolition of old fence, per ft",150,9.5,Y
+E-1044,"Cedar privacy fence, per ft",24,38.0,Y
+E-1044,Permit filing,6,85.0,N
+E-1044,"Gutter guard, per ft",24,8.75,Y
+E-1045,Post set in concrete,60,65.0,Y
+E-1045,Permit filing,1,85.0,N
+E-1045,"Composite decking, per sq ft",85,21.5,Y
+E-1045,"Stain and seal, per sq ft",300,3.6,Y
+E-1045,"Deck board replacement, per board",6,24.0,Y
+E-1045,Post set in concrete,12,65.0,Y
+E-1046,Post set in concrete,4,65.0,Y
+E-1046,"Deck board replacement, per board",12,24.0,Y
+E-1046,"Gutter run, per ft",60,11.25,Y
+E-1047,"Gutter guard, per ft",85,8.75,Y
+E-1047,Post set in concrete,3,65.0,Y
+E-1047,Haul-away and disposal,4,150.0,N
+E-1047,"Composite decking, per sq ft",110,21.5,Y
+E-1047,Pressure wash prep,4,220.0,Y
+E-1047,Downspout,120,96.0,Y
+E-1048,"Cedar privacy fence, per ft",60,38.0,Y
+E-1048,Post set in concrete,4,65.0,Y
+E-1048,Pressure wash prep,1,220.0,Y
+E-1049,"Composite decking, per sq ft",40,21.5,Y
+E-1049,"Gate, single walk-through",20,420.0,Y
+E-1050,Permit filing,1,85.0,N
+E-1050,Post set in concrete,40,65.0,Y
+E-1050,Haul-away and disposal,2,150.0,N
+E-1050,Permit filing,4,85.0,N
+E-1051,"Gutter guard, per ft",85,8.75,Y
+E-1051,Haul-away and disposal,80,150.0,N
+E-1051,"Stain and seal, per sq ft",85,3.6,Y
+E-1051,Haul-away and disposal,1,150.0,N
+E-1051,Downspout,80,96.0,Y
+E-1052,Haul-away and disposal,12,150.0,N
+E-1052,Railing section,60,185.0,Y
+E-1053,"Gutter run, per ft",60,11.25,Y
+E-1053,Haul-away and disposal,1,150.0,N
+E-1053,"Gate, single walk-through",1,420.0,Y
+E-1054,"Cedar privacy fence, per ft",110,38.0,Y
+E-1054,Haul-away and disposal,3,150.0,N
+E-1054,Downspout,3,96.0,Y
+E-1054,"Cedar privacy fence, per ft",300,38.0,Y
+E-1054,Pressure wash prep,1,220.0,Y
+E-1055,"Demolition of old fence, per ft",60,9.5,Y
+E-1055,"Deck board replacement, per board",1,24.0,Y
+E-1055,Post set in concrete,120,65.0,Y
+E-1055,Railing section,1,185.0,Y
+E-1056,"Stain and seal, per sq ft",40,3.6,Y
+E-1056,"Composite decking, per sq ft",60,21.5,Y
+E-1056,"Composite decking, per sq ft",24,21.5,Y
+E-1056,"Demolition of old fence, per ft",40,9.5,Y
+E-1057,"Stain and seal, per sq ft",150,3.6,Y
+E-1057,Railing section,1,185.0,Y
+E-1057,Permit filing,1,85.0,N
+E-1058,"Gutter guard, per ft",110,8.75,Y
+E-1058,"Gutter run, per ft",24,11.25,Y
+E-1058,"Composite decking, per sq ft",300,21.5,Y
+E-1058,"Cedar privacy fence, per ft",85,38.0,Y
+E-1058,"Demolition of old fence, per ft",85,9.5,Y
+E-1058,"Stain and seal, per sq ft",110,3.6,Y
+E-1059,"Composite decking, per sq ft",40,21.5,Y
+E-1059,Railing section,1,185.0,Y
+E-1059,Railing section,60,185.0,Y
+E-1059,"Deck board replacement, per board",1,24.0,Y
+E-1060,Permit filing,4,85.0,N
+E-1060,Post set in concrete,12,65.0,Y
+E-1060,Downspout,4,96.0,Y
+E-1060,Railing section,6,185.0,Y
+E-1060,"Deck board replacement, per board",3,24.0,Y
+E-1061,"Composite decking, per sq ft",85,21.5,Y
+E-1061,"Stain and seal, per sq ft",150,3.6,Y
+E-1061,"Deck board replacement, per board",60,24.0,Y
+E-1061,Haul-away and disposal,120,150.0,N
+E-1062,Railing section,6,185.0,Y
+E-1062,Haul-away and disposal,20,150.0,N
+E-1062,"Gutter guard, per ft",220,8.75,Y
+E-1062,"Gutter guard, per ft",110,8.75,Y
+E-1062,Post set in concrete,6,65.0,Y
+E-1062,Post set in concrete,8,65.0,Y
+E-1063,"Stain and seal, per sq ft",110,3.6,Y
+E-1063,"Composite decking, per sq ft",110,21.5,Y
+E-1063,Haul-away and disposal,120,150.0,N
+E-1063,"Demolition of old fence, per ft",300,9.5,Y
+E-1064,"Deck board replacement, per board",120,24.0,Y
+E-1064,Pressure wash prep,12,220.0,Y
+E-1064,Permit filing,1,85.0,N
+</script>
+<script type="text/plain" data-sample="jobs">job_id,est_id,created_date
+J-2001,E-1001,2026-07-26
+J-2002,E-1004,2026-07-16
+J-2003,E-1006,2026-06-27
+J-2004,E-1007,2026-07-29
+J-2005,E-1009,2026-05-01
+J-2006,E-1013,2026-05-12
+J-2007,E-1015,2026-07-13
+J-2008,E-1016,2026-06-30
+J-2009,E-1017,2026-09-21
+J-2010,E-1021,2026-07-26
+J-2011,E-1022,2026-10-03
+J-2012,E-1024,2026-06-27
+J-2013,E-1027,2026-03-31
+J-2014,E-1032,2026-05-09
+J-2015,E-1037,2026-09-15
+J-2016,E-1039,2026-07-23
+J-2017,E-1041,2026-04-11
+J-2018,E-1042,2026-07-14
+J-2019,E-1043,2026-04-21
+J-2020,E-1045,2026-04-20
+J-2021,E-1046,2026-04-12
+J-2022,E-1047,2026-06-01
+J-2023,E-1048,2026-09-03
+J-2024,E-1051,2026-09-12
+J-2025,E-1054,2026-09-08
+J-2026,E-1056,2026-09-02
+J-2027,E-1057,2026-08-20
+J-2028,E-1058,2026-08-20
+J-2029,E-1059,2026-05-27
+J-2030,E-1060,2026-06-16
+J-2031,E-1062,2026-08-14
+J-2032,E-1063,2026-04-13
+</script>
+<script type="text/plain" data-sample="job_events">job_id,date,event
+J-2001,2026-07-27,SCHEDULED
+J-2001,2026-08-02,STARTED
+J-2001,2026-08-04,NOTE
+J-2001,2026-08-11,DONE
+J-2001,2026-08-13,NOTE
+J-2002,2026-07-19,SCHEDULED
+J-2003,2026-06-27,SCHEDULED
+J-2003,2026-07-05,STARTED
+J-2003,2026-07-10,DONE
+J-2004,2026-07-31,SCHEDULED
+J-2004,2026-08-09,STARTED
+J-2004,2026-08-12,NOTE
+J-2004,2026-08-13,DONE
+J-2004,2026-08-17,NOTE
+J-2005,2026-05-01,SCHEDULED
+J-2005,2026-05-03,STARTED
+J-2005,2026-05-06,NOTE
+J-2005,2026-05-20,DONE
+J-2005,2026-05-21,NOTE
+J-2006,2026-05-16,SCHEDULED
+J-2007,2026-07-16,SCHEDULED
+J-2007,2026-07-25,STARTED
+J-2007,2026-08-02,DONE
+J-2008,2026-07-03,SCHEDULED
+J-2008,2026-07-10,STARTED
+J-2008,2026-07-12,NOTE
+J-2008,2026-07-15,DONE
+J-2009,2026-09-24,SCHEDULED
+J-2010,2026-07-30,SCHEDULED
+J-2011,2026-10-03,SCHEDULED
+J-2012,2026-06-27,SCHEDULED
+J-2012,2026-07-02,STARTED
+J-2012,2026-07-08,DONE
+J-2013,2026-04-01,SCHEDULED
+J-2013,2026-04-04,STARTED
+J-2013,2026-04-06,NOTE
+J-2013,2026-04-07,DONE
+J-2013,2026-04-08,NOTE
+J-2014,2026-05-10,SCHEDULED
+J-2014,2026-05-16,STARTED
+J-2014,2026-05-23,DONE
+J-2014,2026-05-27,NOTE
+J-2015,2026-09-15,SCHEDULED
+J-2015,2026-09-17,STARTED
+J-2015,2026-09-24,DONE
+J-2016,2026-07-23,SCHEDULED
+J-2016,2026-07-29,STARTED
+J-2016,2026-07-30,NOTE
+J-2016,2026-08-07,DONE
+J-2017,2026-04-11,SCHEDULED
+J-2017,2026-04-17,STARTED
+J-2017,2026-04-18,DONE
+J-2018,2026-07-15,SCHEDULED
+J-2018,2026-07-17,STARTED
+J-2018,2026-07-26,DONE
+J-2018,2026-07-28,NOTE
+J-2019,2026-04-21,SCHEDULED
+J-2019,2026-04-25,STARTED
+J-2019,2026-05-07,DONE
+J-2020,2026-04-22,SCHEDULED
+J-2020,2026-05-01,STARTED
+J-2020,2026-05-05,DONE
+J-2020,2026-05-06,NOTE
+J-2021,2026-04-15,SCHEDULED
+J-2021,2026-04-22,STARTED
+J-2021,2026-04-27,DONE
+J-2022,2026-06-02,SCHEDULED
+J-2022,2026-06-03,STARTED
+J-2023,2026-09-03,SCHEDULED
+J-2023,2026-09-12,STARTED
+J-2023,2026-09-13,NOTE
+J-2023,2026-09-23,DONE
+J-2023,2026-09-28,NOTE
+J-2024,2026-09-13,SCHEDULED
+J-2024,2026-09-21,STARTED
+J-2024,2026-10-02,DONE
+J-2024,2026-10-03,NOTE
+J-2025,2026-09-12,SCHEDULED
+J-2025,2026-09-21,STARTED
+J-2025,2026-09-22,NOTE
+J-2025,2026-10-02,DONE
+J-2026,2026-09-02,SCHEDULED
+J-2026,2026-09-11,STARTED
+J-2026,2026-09-14,NOTE
+J-2026,2026-09-16,DONE
+J-2027,2026-08-24,SCHEDULED
+J-2028,2026-08-23,SCHEDULED
+J-2028,2026-08-24,STARTED
+J-2028,2026-08-27,DONE
+J-2029,2026-05-28,SCHEDULED
+J-2029,2026-05-30,STARTED
+J-2029,2026-06-01,NOTE
+J-2029,2026-06-10,DONE
+J-2029,2026-06-15,NOTE
+J-2030,2026-06-16,SCHEDULED
+J-2030,2026-06-17,STARTED
+J-2030,2026-06-19,DONE
+J-2030,2026-06-23,NOTE
+J-2031,2026-08-16,SCHEDULED
+J-2031,2026-08-19,STARTED
+J-2031,2026-08-22,DONE
+J-2032,2026-04-17,SCHEDULED
+J-2032,2026-04-24,STARTED
+J-2002,2026-09-27,STARTED
+J-2006,2026-09-27,STARTED
+</script>
+<script type="text/plain" data-sample="change_orders">co_id,job_id,date,description,amount,approved
+CO-301,J-2001,2026-08-13,Upgrade to black hardware,240.0,Y
+CO-302,J-2005,2026-05-21,Replace hidden fascia board,420.0,N
+CO-303,J-2011,2026-10-03,Two extra posts at the slope,760.0,Y
+CO-304,J-2014,2026-05-27,Rot discovered in rim joist,270.0,Y
+CO-305,J-2016,2026-08-07,Two extra posts at the slope,560.0,Y
+CO-306,J-2017,2026-04-18,Two extra posts at the slope,760.0,Y
+CO-307,J-2023,2026-09-28,Upgrade to black hardware,240.0,N
+CO-308,J-2026,2026-09-16,Buried irrigation line reroute,760.0,Y
+CO-309,J-2030,2026-06-23,Two extra posts at the slope,570.0,Y
+CO-399,J-2024,2026-10-02,Buried irrigation line reroute,480.0,
+</script>
+<script type="text/plain" data-sample="invoices">inv_id,job_id,date_sent
+INV-5001,J-2003,2026-07-12
+INV-5002,J-2004,2026-08-19
+INV-5003,J-2008,2026-07-20
+INV-5004,J-2012,2026-07-10
+INV-5005,J-2013,2026-04-14
+INV-5006,J-2014,2026-05-30
+INV-5007,J-2015,2026-09-24
+INV-5008,J-2016,2026-09-13
+INV-5009,J-2017,2026-04-23
+INV-5010,J-2018,2026-07-28
+INV-5011,J-2019,2026-05-12
+INV-5012,J-2020,2026-05-08
+INV-5013,J-2021,2026-04-30
+INV-5016,J-2026,2026-09-16
+INV-5017,J-2028,2026-08-29
+INV-5018,J-2029,2026-06-18
+INV-5019,J-2030,2026-06-24
+</script>
+<script type="text/plain" data-sample="payments">pay_id,inv_id,date,amount
+P-7001,INV-5001,2026-07-26,3585.34
+P-7002,INV-5002,2026-09-14,3168.3
+P-7003,INV-5003,2026-08-14,9633.78
+P-7004,INV-5004,2026-08-01,3436.05
+P-7005,INV-5005,2026-04-21,35153.6
+P-7006,INV-5006,2026-06-14,24273.17
+P-7007,INV-5007,2026-10-03,5423.7
+P-7008,INV-5009,2026-05-09,15066.45
+P-7009,INV-5010,2026-08-02,10981.99
+P-7010,INV-5013,2026-05-27,525.4
+P-7011,INV-5016,2026-10-03,3318.66
+P-7012,INV-5017,2026-09-02,13012.58
+P-7013,INV-5018,2026-06-23,6534.75
+P-7014,INV-5019,2026-07-04,2613.9
+</script>
+<script type="text/plain" data-sample="settings">Sales tax rate %,7.4
+Invoice overdue after (days),30
+Job stalled after (days),14
+Show paid from last (days),30
+As-of date (blank = today),2026-10-03
+</script>
+
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const GS=$("gs").textContent;
+// run the exact pipeline.gs text; take its pure engine + board vocabulary
+const ENG=(new Function(GS+"\n;return {computePipeline:computePipeline,BUCKET_TITLES:BUCKET_TITLES,BUCKET_ORDER:BUCKET_ORDER,TABS:TABS,TAB_TITLES:TAB_TITLES};"))();
+const money=v=>{const n=Math.abs(v);return (v<0?"-$":"$")+n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+$("gsview").textContent=GS;
+
+// ---- CSV parsing (quotes, commas, CRLF) ----
+function parseCSV(t){
+  t=t.replace(/^﻿/,"");const rows=[];let row=[],f="",q=false;
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c==='"')q=true;else if(c===","){row.push(f);f=""}
+    else if(c==="\n"||c==="\r"){if(c==="\r"&&t[i+1]==="\n")i++;row.push(f);rows.push(row);row=[];f=""}
+    else f+=c}
+  if(f!==""||row.length){row.push(f);rows.push(row)}
+  return rows.filter(r=>r.length>1||r[0]!=="");
+}
+const NUM=["qty","unit_price","amount","deposit_pct"];
+// mirrors the Sheet's readTable_: header -> lower_snake, skip rows with blank first cell, numbers for money/qty columns
+function toTable(rows){
+  const head=rows[0].map(h=>String(h).trim().toLowerCase().replace(/ /g,"_"));const out=[];
+  for(let r=1;r<rows.length;r++){if(String(rows[r][0]===undefined?"":rows[r][0])==="")continue;const o={};
+    for(let c=0;c<head.length;c++){let v=rows[r][c]===undefined?"":rows[r][c];v=NUM.indexOf(head[c])>=0?Number(v):String(v);o[head[c]]=v}
+    out.push(o)}
+  return {head,rows:out};
+}
+const KEYS=Object.keys(ENG.TABS);
+const tabs={}; let settingsRows=null; let last=null;
+function classify(name,text){
+  const rows=parseCSV(text); if(!rows.length)return null;
+  const head=rows[0].map(h=>String(h).trim().toLowerCase().replace(/ /g,"_"));
+  for(const k of KEYS){const want=ENG.TABS[k];if(want.every(h=>head.indexOf(h)>=0)&&head.length<=want.length+2&&(k!=="estimates"||head.indexOf("customer")>=0)){
+    // estimate_lines vs estimates etc. are disambiguated by their full header sets
+    return {kind:k,rows}}}
+  const lbl=String(rows[0][0]||"").trim();
+  if(/settings/i.test(name)||/^(Sales tax rate %|Invoice overdue|Job stalled|Show paid|As-of date)/.test(lbl))return {kind:"settings",rows};
+  return {kind:null,rows};
+}
+// best match: pick the tab whose header set equals this file's header set exactly, else the subset match above
+function classifyExact(name,text){
+  const rows=parseCSV(text); if(!rows.length)return {kind:null,rows};
+  const head=rows[0].map(h=>String(h).trim().toLowerCase().replace(/ /g,"_"));
+  for(const k of KEYS){const want=ENG.TABS[k];if(want.length===head.length&&want.every(h=>head.indexOf(h)>=0))return {kind:k,rows}}
+  return classify(name,text)||{kind:null,rows};
+}
+// mirrors readSettings_ labels
+function applySettings(rows){
+  for(const r of rows){const k=String(r[0]||"").trim(),v=r[1]===undefined?"":String(r[1]).trim();
+    if(k==="Sales tax rate %")$("s_tax").value=v;
+    if(k==="Invoice overdue after (days)")$("s_over").value=v;
+    if(k==="Job stalled after (days)")$("s_stale").value=v;
+    if(k==="Show paid from last (days)")$("s_paid").value=v;
+    if(k==="As-of date (blank = today)")$("s_asof").value=v;}
+}
+function drawSlots(){
+  $("slots").innerHTML=KEYS.map(k=>`<span class="slot req ${tabs[k]?"on":""}">${tabs[k]?"✓ ":""}${esc(ENG.TAB_TITLES[k])}${tabs[k]?" · "+tabs[k].rows.length+" rows":""}</span>`).join("")+
+    `<span class="slot ${settingsRows?"on":""}">${settingsRows?"✓ ":""}Settings${settingsRows?"":" (optional)"}</span>`;
+}
+drawSlots();
+function ingest(name,text){
+  const c=classifyExact(name,text);
+  if(c.kind==="settings"){settingsRows=c.rows;applySettings(c.rows);return true}
+  if(c.kind){tabs[c.kind]=toTable(c.rows);return true}
+  return false;
+}
+function todayISO(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+function showErr(m){$("err").textContent=m;$("err").style.display=m?"block":"none"}
+function run(scroll){
+  const missing=KEYS.filter(k=>!tabs[k]);
+  if(missing.length){showErr("Add the "+missing.map(k=>ENG.TAB_TITLES[k]).join(", ")+" tab"+(missing.length>1?"s":"")+" — or press “Try the sample business”.");return}
+  const settings={tax_rate_pct:Number($("s_tax").value),overdue_days:Number($("s_over").value),stale_days:Number($("s_stale").value),paid_window_days:Number($("s_paid").value),as_of:$("s_asof").value.trim()};
+  for(const [k,lab] of [["tax_rate_pct","Sales tax rate %"],["overdue_days","Invoice overdue after (days)"],["stale_days","Job stalled after (days)"],["paid_window_days","Show paid from last (days)"]])
+    if(!isFinite(settings[k])){showErr(lab+" needs a number.");return}
+  if(settings.as_of&&!/^\d{4}-\d{2}-\d{2}$/.test(settings.as_of)){showErr("As-of date must look like 2026-10-03 (or be blank for today).");return}
+  showErr("");
+  const data={as_of:settings.as_of||todayISO()};KEYS.forEach(k=>data[k]=tabs[k].rows);
+  let rep;
+  try{rep=ENG.computePipeline(data,settings)}catch(e){showErr("The engine stopped: "+e.message);return}
+  window.__lastResult=rep; window.__lastData={data,settings}; last={rep,data};
+  render(rep,data);
+  $("csv").disabled=$("print").disabled=false;
+  if(scroll&&window.innerWidth<900){const o=$("out");o.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"})}
+}
+const STAGES=[["WAITING","Estimate out"],["ACCEPTED_NOT_STARTED","Accepted → job"],["IN_PROGRESS","In progress"],["DONE_NOT_INVOICED","Done — never invoiced"],["INVOICED","Invoiced"],["PAID","Paid (recent)"]];
+function sum(rep,b){return rep.board.filter(x=>x.bucket===b).reduce((t,x)=>Math.round((t+x.value)*100)/100,0)}
+function cnt(rep,b){return rep.board.filter(x=>x.bucket===b).length}
+function render(rep,data){
+  $("empty").classList.add("hidden");$("out").classList.remove("hidden");
+  const t=rep.totals,R=rep.reconciliation;
+  $("asof").textContent="as of "+data.as_of;
+  // banner exactly from the reconciliation the Sheet prints
+  $("banner").style.display=R.ok?"none":"flex";$("okbanner").style.display=R.ok?"flex":"none";
+  const badRows=R.rows.filter(r=>!r.ok).length;
+  $("bannerwhy").textContent="Reconciliation DOES NOT TIE — "+R.placed+"/"+R.accepted+" accepted estimates placed"+(badRows?", "+badRows+" invoice(s) don't tie":"")+". Fix the data before acting on this board.";
+  $("okwhy").textContent="Every invoice ties to the cent ("+R.rows.length+" invoices) and "+R.placed+"/"+R.accepted+" accepted estimates are placed.";
+  // pipeline stages
+  const vals=STAGES.map(([b])=>b==="IN_PROGRESS"?t.inProgress:sum(rep,b));
+  const mx=Math.max(1,...vals);
+  $("line").innerHTML=STAGES.map(([b,nm],i)=>{
+    const c=b==="IN_PROGRESS"?cnt(rep,"IN_PROGRESS")+cnt(rep,"STALLED"):cnt(rep,b);
+    const v=vals[i],ang=-120+240*(v/mx),leak=b==="DONE_NOT_INVOICED"&&c>0;
+    const note=b==="IN_PROGRESS"&&cnt(rep,"STALLED")?cnt(rep,"STALLED")+" stalled":(b==="INVOICED"&&t.overdueCount?t.overdueCount+" overdue":(leak?"oldest "+t.oldestUnbilledDays+" days":""));
+    return `<div class="stage ${leak?"leak":""}"><span class="gauge" aria-hidden="true"><i style="transform:translateX(-50%) rotate(${ang}deg)"></i><b>${c}</b></span>${leak?'<span class="drops" aria-hidden="true"><span></span><span></span></span>':""}<div class="nm">${esc(nm)}</div><div class="v">${money(v)}</div><div class="c">${c} ${c===1?"item":"items"}${note?" · "+esc(note):""}</div></div>`}).join("");
+  const bl=rep.board.filter(x=>x.bucket==="BLOCKED");
+  $("branch").innerHTML=`<span class="vwheel" aria-hidden="true"></span><span><b style="font:700 12.5px var(--f);letter-spacing:.1em;text-transform:uppercase;color:var(--valve)">Blocked — change order awaiting approval</b><br><span class="small">${bl.length} job${bl.length===1?"":"s"} · ${money(t.blocked)} held at the valve until the change order is approved or declined</span></span>`;
+  $("flowtot").textContent=rep.board.length+" items on the board";
+  $("k_unbilled").textContent=money(t.unbilled);$("k_unbilledd").textContent=t.unbilledCount+" job(s), oldest "+t.oldestUnbilledDays+" days";
+  $("k_overdue").textContent=money(t.overdue);$("k_overdued").textContent=t.overdueCount+" invoice(s)";
+  $("k_blocked").textContent=money(t.blocked);$("k_waiting").textContent=money(t.waiting);
+  // buckets in the Sheet's order, sorted by value like rebuildBoard
+  $("buckets").innerHTML=ENG.BUCKET_ORDER.map(bk=>{
+    const items=rep.board.filter(b=>b.bucket===bk).sort((a,b)=>b.value-a.value);if(!items.length)return "";
+    const lk=bk==="DONE_NOT_INVOICED"||bk==="BLOCKED";
+    return `<div class="panel" style="margin-top:14px"><div class="btitle ${lk?"leak":""}"><span class="ptag">${esc(bk)}</span><span>${esc(ENG.BUCKET_TITLES[bk])}</span><span class="tot">${money(items.reduce((s,x)=>Math.round((s+x.value)*100)/100,0))}</span></div>
+      <div class="tblwrap"><table><thead><tr><th>Who</th><th>ID</th><th class="num">Value</th><th class="num">Days</th><th>Flag</th></tr></thead><tbody>${items.map(b=>`<tr><td>${esc(b.customer)}</td><td><code>${esc(b.id)}</code></td><td class="num">${money(b.value)}</td><td class="num">${b.daysLabel}</td><td>${b.flag?`<span class="flag ${b.flag==="OVERDUE"?"bad":"warn"}">${esc(b.flag)}</span>`:""}</td></tr>`).join("")}</tbody></table></div></div>`}).join("");
+  $("exc").innerHTML=rep.exceptions.length?`<div class="panel" style="margin-top:14px"><div class="btitle leak"><span class="ptag">EXCEPTIONS</span><span>Needs a decision</span></div><div class="tblwrap"><table><thead><tr><th>Who</th><th>ID</th><th class="num">Value</th><th class="num">Days</th><th>Kind</th></tr></thead><tbody>${rep.exceptions.map(x=>`<tr><td>${esc(x.customer)}</td><td><code>${esc(x.id)}</code></td><td class="num">${money(x.value)}</td><td class="num">${x.daysLabel}</td><td><span class="flag warn">${esc(x.kind)}</span></td></tr>`).join("")}</tbody></table></div></div>`:"";
+  $("recon").innerHTML=`<table><thead><tr><th>Invoice</th><th class="num">Due</th><th class="num">Paid</th><th class="num">Balance</th><th>Ties</th></tr></thead><tbody>${R.rows.map(r=>`<tr><td><code>${esc(r.inv_id)}</code></td><td class="num">${money(r.due)}</td><td class="num">${money(r.paid)}</td><td class="num">${money(r.balance)}</td><td><span class="flag ${r.ok?"ok":"bad"}">${r.ok?"ties":"does not tie"}</span></td></tr>`).join("")}</tbody></table>`;
+  const chips=[[R.rows.every(r=>r.ok),"every invoice: due = paid + balance"],[R.placed===R.accepted,"accepted estimates placed "+R.placed+"/"+R.accepted],[R.ok,"reconciliation "+(R.ok?"TIES OUT":"DOES NOT TIE")]];
+  $("audit").innerHTML=chips.map(([ok,txt])=>`<span class="chip ${ok?"ok":"no"}">${ok?"✓":"✗"} ${esc(txt)}</span>`).join("");
+}
+// ---- wiring ----
+function readFiles(list){
+  const fs=[...list];if(!fs.length)return;let unknown=[];let n=0;
+  fs.forEach(f=>{const rd=new FileReader();rd.onload=()=>{if(!ingest(f.name,rd.result))unknown.push(f.name);if(++n===fs.length){drawSlots();$("drop").classList.toggle("loaded",KEYS.every(k=>tabs[k]));
+      if(unknown.length)showErr("Couldn't match "+unknown.join(", ")+" to a tab — check its header row.");else showErr("");
+      if(KEYS.every(k=>tabs[k]))run(true)}};rd.readAsText(f)});
+}
+$("files").addEventListener("change",e=>readFiles(e.target.files));
+["dragenter","dragover"].forEach(ev=>$("drop").addEventListener(ev,e=>{e.preventDefault();$("drop").classList.add("over")}));
+["dragleave","drop"].forEach(ev=>$("drop").addEventListener(ev,e=>{e.preventDefault();$("drop").classList.remove("over")}));
+$("drop").addEventListener("drop",e=>{if(e.dataTransfer&&e.dataTransfer.files)readFiles(e.dataTransfer.files)});
+$("sample").addEventListener("click",()=>{
+  document.querySelectorAll("script[data-sample]").forEach(s=>ingest(s.dataset.sample+".csv",s.textContent));
+  drawSlots();$("drop").classList.add("loaded");run(true);
+});
+$("run").addEventListener("click",()=>run(true));
+["s_tax","s_over","s_stale","s_paid","s_asof"].forEach(id=>$(id).addEventListener("change",()=>{if(last)run(false)}));
+$("csv").addEventListener("click",()=>{
+  if(!last)return;const rep=last.rep;const rows=[["section","who","id","value","days","flag"]];
+  ENG.BUCKET_ORDER.forEach(bk=>rep.board.filter(b=>b.bucket===bk).sort((a,b)=>b.value-a.value).forEach(b=>rows.push([ENG.BUCKET_TITLES[bk],b.customer,b.id,b.value.toFixed(2),b.daysLabel,b.flag||""])));
+  rep.exceptions.forEach(x=>rows.push(["NEEDS A DECISION",x.customer,x.id,x.value.toFixed(2),x.daysLabel,x.kind]));
+  rows.push(["Reconciliation",rep.reconciliation.ok?"TIES OUT":"DOES NOT TIE - do not trust this board",rep.reconciliation.placed+"/"+rep.reconciliation.accepted+" accepted estimates placed","","",""]);
+  const blob=new Blob([rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(",")).join("\n")+"\n"],{type:"text/csv"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="status-board-"+last.data.as_of+".csv";document.body.appendChild(a);a.click();a.remove();
+});
+$("print").addEventListener("click",()=>window.print());
+$("copy").addEventListener("click",e=>{e.preventDefault();e.stopPropagation();const b=e.currentTarget;
+  const done=()=>{b.textContent="Copied ✓";setTimeout(()=>b.textContent="Copy pipeline.gs",1600)};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(GS).then(done,()=>{});});
+$("theme").addEventListener("click",()=>{const d=document.documentElement;d.dataset.theme=(d.dataset.theme==="dark"||(!d.dataset.theme&&matchMedia("(prefers-color-scheme: dark)").matches))?"light":"dark";});
+})();
+</script>
 </body>
 </html>
