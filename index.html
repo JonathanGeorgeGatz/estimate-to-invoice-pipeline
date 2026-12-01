@@ -185,9 +185,15 @@ footer{color:var(--dim);font-size:13px;padding:30px 0 50px;margin-top:46px;borde
 footer a{color:var(--mute)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media print{.bar,.cta,.deck .drop,.dials,.acts,.tbtn,footer a,.code{display:none!important} body{background:#fff;color:#000}.panel,.rig{box-shadow:none}}
+
+/* phones: the bar hides "More free tools", so a slim strip above the page leads back to all tools (12-01) */
+.allt-strip{display:none}
+@media (max-width:640px){.allt-strip{display:flex;align-items:center;gap:6px;position:relative;z-index:60;padding:10px max(16px,env(safe-area-inset-left,0px));font-size:14px;font-weight:600;line-height:1.2;letter-spacing:normal;text-transform:none;color:inherit;text-decoration:none;border-bottom:1px solid color-mix(in srgb,currentColor 14%,transparent)}}}}
+@media print{.allt-strip{display:none!important}}
 </style>
 </head>
 <body>
+<a class="allt-strip" href="https://jonathangeorgegatz.github.io/tools/">← All free tools</a>
 <header class="bar"><div class="wrap">
   <span class="mark"><svg width="30" height="30" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 22h30a8 8 0 0 1 8 8v24" fill="none" stroke="var(--copper)" stroke-width="10" stroke-linecap="round"/><rect x="2" y="14" width="8" height="16" rx="2" fill="var(--copper-d)"/><circle cx="44" cy="22" r="8" fill="var(--valve)"/><rect x="42" y="9" width="4" height="7" fill="var(--valve)"/><path d="M44 56c-3 4 0 6 0 6s3-2 0-6z" fill="var(--water)"/></svg>Estimate-to-Invoice Pipeline</span>
   <span class="pill hide-s">● runs in your own Google Sheet · this page makes no network calls</span>
